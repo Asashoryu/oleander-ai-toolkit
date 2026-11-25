@@ -148,17 +148,51 @@ def validate_derived(rep, base):
             if c.get("type") not in ("F", "I", "S") or not c["id"].startswith(str(c.get("type"))):
                 errs.append(f"{c['id']}: id and type disagree")
             typed(c, "claim")
+            keys = c.get("keys", [])
+            if len(keys) > 3:
+                errs.append(f"{c['id']}: at most three keys")
+            for k in keys:
+                if not k or k.lower() not in c["text"].lower():
+                    errs.append(f"{c['id']}: key '{k}' is not in its text")
             if c.get("type") == "F":
                 if not c.get("atoms"):
                     errs.append(f"{c['id']}: an F claim needs `atoms`")
                 else:
                     use(c["atoms"], c["id"])
                     c["cite"] = "; ".join(atoms[i]["place"] for i in c["atoms"] if i in atoms)
+        into = {}
         for r in d.get("reasonings", []):
             typed(r, "reasoning")
+            if r.get("dir", "fwd") not in ("fwd", "back"):
+                errs.append(f"{r['id']}: dir must be fwd or back")
             for ref in r["from"] + [r["to"]]:
                 if ref not in ids:
                     errs.append(f"{r['id']}: unknown claim {ref}")
+            into.setdefault(r["to"], []).extend(r["from"])
+        # a claim may not be explained, directly or through other claims, by itself
+        state = {}
+        def cyclic(x, path):
+            if state.get(x) == "done":
+                return None
+            if state.get(x) == "busy":
+                return x
+            state[x] = "busy"
+            for p in into.get(x, []):
+                hit = cyclic(p, path)
+                if hit:
+                    return hit
+            state[x] = "done"
+            return None
+        for x in list(into):
+            hit = cyclic(x, [])
+            if hit:
+                errs.append(f"reasoning cycle through {hit}: a claim cannot explain itself")
+                break
+        for a in d.get("attempts", []):
+            if a.get("claim") not in ids:
+                errs.append(f"attempt on unknown claim {a.get('claim')}")
+            if not a.get("reason"):
+                errs.append(f"attempt on {a.get('claim')} needs a reason")
         missing = [i for i in atoms if i not in used]
         if missing:
             notes.append("atoms in no F claim: " + ", ".join(missing))

@@ -16,18 +16,23 @@ A claim and the reasoning that leads to it can have different types. A fact stay
 
 ```json
 {"claims": [
-   {"id": "F1", "type": "F", "text": "One sentence", "atoms": ["atom-id"]},
+   {"id": "F1", "type": "F", "text": "One sentence", "atoms": ["atom-id"], "keys": ["word or phrase in the text"]},
    {"id": "I1", "type": "I", "text": "One sentence", "basis": "Source sentence and place", "by": "ai"},
    {"id": "S1", "type": "S", "text": "One sentence", "basis": "none", "by": "user"}],
  "reasonings": [
    {"id": "R1", "type": "F", "from": ["F1"], "to": "F2", "text": "How the source links them", "cite": "Source, page"},
-   {"id": "R2", "type": "I", "from": ["F2"], "to": "I1", "text": "How the premise leads to it", "basis": "Source sentence and place", "by": "ai"}]}
+   {"id": "R2", "type": "I", "from": ["F2"], "to": "I1", "text": "How the premise leads to it", "basis": "Source sentence and place", "by": "ai"}],
+ "open": ["gaps still open, and one line per isolated claim that could not be connected"],
+ "attempts": [{"claim": "S3", "reason": "one line: what was tried and why no link fits"}]}
 ```
 
 - `atoms`: required on an F claim: the ids of the `compress` atoms it holds. `build` writes its `cite` from their places.
 - `cite`: required on an F reasoning: the exact place where the source states the link.
 - `basis`: required on an I claim or reasoning (the sentence that partly supports it). On an S, write `none` or the weak hint.
 - `by`: `ai` or `user`, required on every I and S, claim or reasoning.
+- `attempts`: optional. One entry per isolated claim that step 5 could not connect. `claim` is an existing claim id; `reason` is required.
+- `keys`: optional on a claim, one to three words or short phrases, each present verbatim in its `text` (the build checks it). The AI chooses them, marking nothing: they only decide what is in bold.
+- `dir`: optional on a reasoning, `fwd` (the default) or `back`. A `fwd` reasoning leads from premises to a new conclusion. A `back` reasoning explains a claim that already exists: its `to` is that claim, its `from` is the explanation added after it. The data is the same for both; `dir` tells the reader how it was written.
 
 ## Rules
 
@@ -37,4 +42,10 @@ A claim and the reasoning that leads to it can have different types. A fact stay
 - An idea the user voices is not a claim until the user makes it theirs.
 - If the source contradicts itself, one node holds both versions with both places.
 - A cause the source states and that is not an event (a stated reason) becomes an F claim.
-- New claim that contradicts an existing one: stop, show both, ask how to resolve.
+- A new claim that contradicts an existing one, while proposing gaps (step 3): stop, show both, ask how to resolve.
+- While connecting isolated claims (step 5): a contradicting claim is not inserted. Ask the user on that point with grilling.
+- A backward reasoning (`dir: back`) is I or S, unless the source states that exact link: then it is F with its cite, like any F reasoning. An explanation the source does not give is never F, even when the claim it explains is F.
+- An I or S claim with no reasoning entering it is a conclusion without premises: list it among the gaps. A fact that is a plain atom has no premises by nature and is not a gap.
+- Explanations form no cycle: a claim may not be explained, through any chain, by itself. The build refuses it.
+- Isolated claim: a claim with no reasoning entering it and none leaving it. The page computes this; it is never stored.
+- An insertion made by step 5 is `by: ai`, enters the report at once and needs no approval. The user may correct or remove it later.

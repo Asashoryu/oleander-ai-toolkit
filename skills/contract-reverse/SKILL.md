@@ -44,7 +44,7 @@ Do not grill on content: the sources already answer that. Ask only about what th
 ## 3. Write the contract
 
 Following the contract format (fixed header with `implements` and `enforces`, then Purpose, View, Clauses, Verification, Notes):
-- Create the skeleton with `contract-tools contract new <id> --name <name> --implements <parents> --enforces <files>`; it writes both sides of every edge. Write the prose; add each clause with `clause add` (no `--ticket`: the code already exists).
+- Create the skeleton with `contract-tools contract new <id> --name <name> --implements <parents> --enforces <files>`; it writes both sides of every edge. The `<id>` is the `<name>` in lower case, without accents, with `_` for spaces (`Metriche per campo` → `metriche_per_campo`): the tool refuses any other. Write the prose; add each clause with `clause add` (no `--ticket`: the code already exists).
 - First list, from step 1, every responsibility, entry point, input, output, error case and configuration at this contract's level. This list is the grey-zone check: each item gets a clause, or is declared out of the contract with the reason.
 - **Purpose**: 2-4 lines.
 - **Purpose**: the short, non-technical summary, 2-4 lines.

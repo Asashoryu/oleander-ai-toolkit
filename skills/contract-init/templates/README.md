@@ -69,6 +69,7 @@ Clauses and tickets are named, never numbered.
 | Written in the language of the project | |
 | Describes what it means, so a reader of another contract understands a reference without opening it | |
 | A **contract ID** is its file name without `.md`, with the same rules: `auth_session`. It is unique in the project. | `contracts/auth_session.md` |
+| The file name is the contract's `name`, in lower case, without accents, with `_` for spaces and punctuation, so the name a reader sees and the ID a reference uses are the same words | `name: Auth session` → `auth_session.md` |
 | A clause name is unique inside its contract; a ticket name is unique in the project | |
 | If a name is taken, reword it, never add a number | |
 | A name never changes once written, unless every reference is updated | |
@@ -232,7 +233,7 @@ A clause with no verification row, or whose file is missing, is a discrepancy.
 
 | Check | Fails when |
 |---|---|
-| Header | `name` missing or over 3 words; `implements` or `enforces` missing; `implements` empty without `root: yes`, or `root: yes` with parents; `enforces` empty, mixing files and contracts, or naming a path or contract that does not exist |
+| Header | `name` missing or over 3 words, or not matching the file name (see **Names**); `implements` or `enforces` missing; `implements` empty without `root: yes`, or `root: yes` with parents; `enforces` empty, mixing files and contracts, or naming a path or contract that does not exist |
 | Graph | an edge written on one side only; a cycle; a contract in a subfolder; a file name that breaks the rules in **Names** |
 | Sections | the five sections are not present in this order (Notes may be absent), or one still holds `_to be written_` |
 | View | it holds anything but explanatory text and `mermaid` diagrams (a table, a tree, a snippet); it has no `mermaid` diagram; a diagram is horizontal (`LR`/`RL`) or has more than 4 nodes side by side (more than 5 participants in a sequence); its text is not longer than the Purpose's |
@@ -261,8 +262,8 @@ One script, `contract-tools.py` in the tests folder, run from the project root. 
 |---|---|
 | `lint` | The checks above; regenerates links blocks and `INDEX.md` |
 | `verify [--contract ID]` | Runs every scripted verification; `ai-check` and `covered-by` are reported as `JUDGE`, a stub as `FAIL` |
-| `contract new <id> --name N --implements a,b --enforces x` | Creates a skeleton with `_to be written_` sections and writes the other side of each edge |
-| `contract rename <old> <new>` | Renames the file and the tests folder, and every reference in contracts and tickets |
+| `contract new <id> --name N --implements a,b --enforces x` | Refuses an ID that is not the name's; creates a skeleton with `_to be written_` sections and writes the other side of each edge |
+| `contract rename <old> <new> [--name N]` | Renames the file and the tests folder, and every reference in contracts and tickets; sets `name` and the title to match the new ID (`--name` chooses the words; `<new>` equal to `<old>` changes only the name) |
 | `edge add\|remove <parent> <child>` | Writes `enforces` on the parent and `implements` on the child |
 | `files add\|remove <contract> <path>...` | Edits the `enforces` of a leaf |
 | `root set\|unset <contract>` | Marks or unmarks a root |

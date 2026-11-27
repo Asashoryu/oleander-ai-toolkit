@@ -228,7 +228,7 @@ body[data-mode="graph"] #flowband:not([hidden]) ~ #gwrap { top: 108px; }
 .fe[data-go] { cursor: pointer; } .fe[data-go]:hover span:not(.fi) { text-decoration: underline; }
 .fe small { grid-column: 2; font: 11px var(--mono); color: var(--text-3); }
 .fe.ok .fi { background: var(--mint); } .fe.flow .fi { background: var(--yellow); }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { :not(#chibi, #chibi *), :not(#chibi *)::before, :not(#chibi *)::after { animation: none !important; transition: none !important; } }
 
 /* graph: the small card is the base; a card opens to its clauses (.x), a clause opens to its text (.open) */
 .gfar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px 12px; cursor: pointer; border-radius: 10px; }
@@ -301,3 +301,359 @@ path.lit.ok { stroke: var(--ok) !important; } path.lit.bad { stroke: var(--tomat
 @media (max-width: 720px) { #gpanel { width: 100%; } #gpanel.open ~ #gbar { display: none; } }
 
 .gread.on { background: var(--ink); color: var(--yellow); }
+
+/* ---- agent chibi (experimental) */
+#chibi{position:fixed;right:16px;bottom:8px;z-index:40;display:flex;align-items:flex-end;gap:4px;transition:right .32s var(--ease);pointer-events:none}
+#chibi[hidden]{display:none!important}
+body:has(#gpanel.open) #chibi{right:calc(min(46vw,720px) + 22px)}
+@media (max-width:720px){body:has(#gpanel.open) #chibi{display:none}}
+#chibi .ch-fig{width:96px;pointer-events:auto;cursor:pointer;position:relative}
+/* a character made of cut-out images: no frame, standing on the bottom edge; it moves with the drawn one's body animations */
+#chibi .ch-fig:has(img){width:118px}
+#chibi .ch-fig img{display:block;width:118px;height:136px;object-fit:contain;object-position:50% 100%;transform-origin:50% 100%;filter:drop-shadow(2px 2px 0 rgba(29,29,27,.35));animation:chidle 2.6s ease-in-out infinite}
+#chibi.m-sleep .ch-fig img{filter:saturate(.6) brightness(.9);animation:chsleepbody 3s ease-in-out infinite}
+#chibi.m-think .ch-fig img{animation:chthinkbody 2.2s ease-in-out infinite}
+#chibi.m-talk .ch-fig img{animation:chtalkbody .5s ease-in-out infinite alternate}
+#chibi.m-read .ch-fig img{animation:chreadbody 2.4s ease-in-out infinite}
+#chibi.m-edit .ch-fig img,#chibi.m-work .ch-fig img{animation:chtypebody .3s ease-in-out infinite alternate}
+#chibi.m-test .ch-fig img{animation:chhop2 .45s cubic-bezier(.3,1.4,.5,1) infinite}
+#chibi.m-pass .ch-fig img{animation:chjump2 .6s cubic-bezier(.3,1.5,.5,1) infinite}
+#chibi.m-fail .ch-fig img{animation:chfailbody 2s ease-in-out infinite}
+#aibtn img{width:22px;height:22px;border-radius:50%;object-fit:cover;vertical-align:middle}
+#aibtn:not(.on) img{filter:grayscale(1)}
+#chibi svg{display:block;width:100%;overflow:visible}
+#chibi .bubble{pointer-events:auto;position:relative;margin-bottom:34px;max-width:min(340px,calc(100vw - 140px));background:var(--card,#fffaf0);border:2px solid var(--ink,#1d1d1b);border-radius:14px;box-shadow:4px 4px 0 var(--ink,#1d1d1b);padding:7px 11px;font:12px/1.4 "Space Mono",monospace}
+#chibi .bubble::before,#chibi .bubble::after{content:"";position:absolute;bottom:10px;width:0;height:0;border-style:solid}
+#chibi .bubble::before{right:-12px;border-width:8px 0 8px 12px;border-color:transparent transparent transparent var(--ink,#1d1d1b)}
+#chibi .bubble::after{right:-8.5px;bottom:12px;border-width:6px 0 6px 9px;border-color:transparent transparent transparent var(--bubble-bg,var(--card,#fffaf0))}
+#chibi .bubble.bad{--bubble-bg:#ffe0dc}
+#chibi .bubble.bad{background:#ffe0dc}
+#chibi .bmeta{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:10px;text-transform:uppercase;letter-spacing:.05em;opacity:.7}
+#chibi .bmeta:empty{display:none}
+#chibi .bmeta button{font:inherit;text-transform:none;border:1.5px solid var(--ink,#1d1d1b);background:#ffe27a;cursor:pointer;padding:0 4px;opacity:1}
+#chibi .btext{overflow-wrap:anywhere;min-height:1.4em}
+#chibi .bubble{cursor:pointer}
+#chibi .btext{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#chibi .bubble.wide{max-width:min(520px,calc(100vw - 140px))}
+#chibi .bubble.wide .btext{display:block;white-space:pre-wrap;max-height:50vh;overflow:auto}
+#chibi .blog{pointer-events:auto;position:absolute;right:0;bottom:calc(100% + 10px);width:min(460px,calc(100vw - 32px));max-height:55vh;overflow:auto;background:var(--card,#fffaf0);border:2px solid var(--ink,#1d1d1b);border-radius:12px;box-shadow:4px 4px 0 var(--ink,#1d1d1b);padding:8px;font:11.5px/1.4 "Space Mono",monospace}
+#chibi .blog[hidden]{display:none}
+#chibi .bh{font-size:10px;text-transform:uppercase;letter-spacing:.05em;opacity:.6;padding:0 4px 6px}
+#chibi .hi{display:flex;gap:8px;padding:4px 6px;border-radius:6px;cursor:pointer}
+#chibi .hi:hover{background:#ffe27a55}
+#chibi .hi .ht{opacity:.5;flex:none}
+#chibi .hi .hs{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chibi .hi .hf{display:none;flex:1;white-space:pre-wrap;overflow-wrap:anywhere}
+#chibi .hi.open{background:#ffe27a40}
+#chibi .hi.open .hs{display:none}
+#chibi .hi.open .hf{display:block}
+#chibi .hi.error .hs,#chibi .hi.error .hf{color:#c0392b}
+#chibi .hi.tool .hs::before{content:"⚙ "}
+@keyframes adots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
+/* figure */
+#chibi svg *{stroke:var(--ink,#1d1d1b);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#chibi .ch-face,#chibi .ch-ear,#chibi .ch-hand{fill:#f6d2b0}
+#chibi .ch-shade{fill:#e9b892;stroke:none;opacity:.6}
+#chibi .ch-hair,#chibi .ch-sideburn{fill:#2b2522}
+#chibi .ch-hair-hi{fill:none;stroke:#6d5f58;stroke-width:2.5}
+#chibi .ch-jacket,#chibi .ch-arm-l path,#chibi .ch-arm-r path{fill:#d9342b}
+#chibi .ch-shirt{fill:#1f2a44}
+#chibi .ch-lapel{fill:#b02822}
+#chibi .ch-pencil rect{fill:#ffd166}
+#chibi .ch-eye ellipse{fill:#1d1d1b}
+#chibi .ch-shine{fill:#fff;stroke:none}
+#chibi .ch-brows path{fill:none;stroke-width:2.8}
+#chibi .ch-round .w{fill:#fff}
+#chibi .ch-round .p{fill:#1d1d1b}
+#chibi .ch-closed path,#chibi .ch-wink path{fill:none;stroke-width:2.6}
+#chibi .ch-mouth,#chibi .ch-nose,#chibi .ch-glasses *,#chibi .ch-smirk{fill:none}
+#chibi .ch-mouth-o,#chibi .ch-grin .m{fill:#7a2a22}
+#chibi .ch-grin .t,#chibi .ch-grit rect{fill:#fff}
+#chibi .ch-grit path{stroke-width:1.4}
+#chibi .ch-sweat{fill:#8fd3ff}
+#chibi .ch-blush path{fill:none;stroke:#e8574a;stroke-width:1.8}
+#chibi .ch-gloom path{fill:none;stroke:#5b5ea6;stroke-width:2;stroke-dasharray:3 3}
+#chibi .ch-o{fill:#7a2a22}
+#chibi .ch-snot{fill:#bfe6ff;fill-opacity:.7;stroke-width:1.4}
+#chibi .ch-fire path{fill:none;stroke:#d9342b;stroke-width:2.4}
+#chibi .ch-q text{font:700 18px "Space Grotesk",sans-serif;fill:#5b6ee1;stroke:none}
+#chibi .ch-z text{font:700 14px "Space Mono",monospace;fill:var(--ink,#1d1d1b);stroke:none}
+#chibi .ch-lines path{fill:none;stroke-width:1.8;opacity:.5}
+#chibi .ch-spark path{fill:#ffd166;stroke-width:1.5}
+#chibi .ch-body,#chibi .ch-head,#chibi .ch-arm-l,#chibi .ch-arm-r,#chibi .ch-eyes,#chibi .ch-brows,#chibi .ch-brow-l,#chibi .ch-brow-r{transform-box:fill-box;transform-origin:50% 100%;transition:transform .4s var(--ease),opacity .3s}
+#chibi .ch-brow-l,#chibi .ch-brow-r{transform-origin:50% 50%}
+#chibi .ch-arm-l,#chibi .ch-arm-r{transform-origin:50% 0}
+#chibi .ch-closed,#chibi .ch-wink,#chibi .ch-round,#chibi .ch-glasses,#chibi .ch-mouth-o,#chibi .ch-grin,#chibi .ch-smirk,#chibi .ch-grit,#chibi .ch-sweat,#chibi .ch-z,#chibi .ch-spark,#chibi .ch-pencil,#chibi .ch-hand,
+#chibi .ch-blush,#chibi .ch-gloom,#chibi .ch-o,#chibi .ch-snot,#chibi .ch-fire,#chibi .ch-q,#chibi .ch-lines{opacity:0;transition:opacity .25s}
+#chibi .ch-q,#chibi .ch-snot,#chibi .ch-o,#chibi .ch-spark path{transform-box:fill-box;transform-origin:50% 50%}
+#chibi .ch-body{animation:chbreathe 3.2s ease-in-out infinite}
+#chibi .ch-eyes{transform-origin:50% 50%;animation:chblink 4.5s infinite}
+@keyframes chbreathe{50%{transform:translateY(1.5px) scaleY(.985)}}
+@keyframes chblink{0%,95%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}
+/* moods, after the reference faces */
+/* thinking: hand scratching the back of the head, one brow up and one down, eyes squinting aside, mouth pushed to one side */
+#chibi .ch-arm-up{opacity:0;transition:opacity .25s}
+#chibi .ch-arm-up path{fill:#d9342b}
+#chibi .ch-arm-up .ch-hand{opacity:1;transform-box:fill-box;transform-origin:50% 100%}
+#chibi.m-think .ch-arm-up{opacity:1}
+#chibi.m-think .ch-arm-r{opacity:0}
+#chibi.m-think .ch-arm-up .ch-hand{animation:chscratch .3s ease-in-out infinite alternate}
+#chibi.m-think .ch-brow-l{transform:translateY(3px) rotate(10deg)}
+#chibi.m-think .ch-brow-r{transform:translateY(-4px) rotate(-8deg)}
+#chibi.m-think .ch-eyes{transform:translate(4px,0) scaleY(.7)}
+#chibi.m-think .ch-mouth{opacity:0}
+#chibi.m-think .ch-smirk{opacity:1;transform:scale(-.7,.7) translateX(-6px);transform-box:fill-box;transform-origin:50% 50%}
+#chibi.m-think .ch-head{animation:chponder 2.4s ease-in-out infinite}
+#chibi.m-think .ch-q{opacity:1;animation:chq 1.8s ease-in-out infinite}
+@keyframes chponder{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(-2deg)}}
+@keyframes chscratch{from{transform:rotate(-10deg)}to{transform:rotate(10deg) translateY(-1px)}}
+@keyframes chq{0%,100%{transform:translateY(0) rotate(-8deg)}50%{transform:translateY(-4px) rotate(8deg)}}
+/* talking: the cheeky open grin, brows raised, nodding */
+#chibi.m-talk .ch-mouth{opacity:0}
+#chibi.m-talk .ch-grin{opacity:1;animation:chtalk .22s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:50% 0}
+#chibi.m-talk .ch-brows{transform:translateY(-3px)}
+#chibi.m-talk .ch-eyes{transform:translateX(3px)}
+#chibi.m-talk .ch-head{animation:chnod .9s ease-in-out infinite alternate}
+@keyframes chtalk{from{transform:scaleY(.45)}to{transform:scaleY(1)}}
+@keyframes chnod{from{transform:rotate(-2deg)}to{transform:rotate(3deg) translateY(1px)}}
+/* reading */
+#chibi.m-read .ch-glasses{opacity:1}
+#chibi.m-read .ch-head{transform:rotate(4deg) translateY(2px)}
+#chibi.m-read .ch-eyes{animation:chread 1.4s ease-in-out infinite}
+#chibi.m-read .ch-mouth{transform:scaleX(.6);transform-box:fill-box;transform-origin:50% 50%}
+@keyframes chread{0%,100%{transform:translate(-3px,1px)}50%{transform:translate(3px,1px)}}
+/* determined: low slanted brows, narrowed eyes, half smirk */
+#chibi.m-edit .ch-brow-l,#chibi.m-work .ch-brow-l,#chibi.m-test .ch-brow-l{transform:translateY(5px) rotate(14deg)}
+#chibi.m-edit .ch-brow-r,#chibi.m-work .ch-brow-r,#chibi.m-test .ch-brow-r{transform:translateY(5px) rotate(-14deg)}
+#chibi.m-edit .ch-eyes,#chibi.m-work .ch-eyes,#chibi.m-test .ch-eyes{transform:scaleY(.6)}
+#chibi.m-edit .ch-mouth,#chibi.m-work .ch-mouth,#chibi.m-test .ch-mouth{opacity:0}
+#chibi.m-edit .ch-smirk,#chibi.m-work .ch-smirk,#chibi.m-test .ch-smirk{opacity:1}
+#chibi.m-edit .ch-pencil,#chibi.m-work .ch-pencil{opacity:1}
+#chibi.m-edit .ch-arm-r,#chibi.m-work .ch-arm-r{animation:chwrite .3s ease-in-out infinite alternate}
+#chibi.m-edit .ch-head,#chibi.m-work .ch-head{transform:translateY(3px) rotate(3deg)}
+#chibi.m-edit .ch-lines{opacity:1;animation:chlines .4s linear infinite}
+@keyframes chwrite{from{transform:rotate(-14deg)}to{transform:rotate(10deg)}}
+@keyframes chlines{50%{opacity:.2}}
+#chibi.m-test .ch-fire{opacity:1;animation:chfire .5s ease-in-out infinite alternate}
+#chibi.m-test .ch-body{animation:chshake .12s linear infinite}
+#chibi.m-test .ch-arm-l{transform:rotate(-30deg)}
+#chibi.m-test .ch-arm-r{transform:rotate(30deg)}
+@keyframes chfire{to{transform:translateY(-2px)}}
+@keyframes chshake{0%,100%{transform:translateX(0)}50%{transform:translateX(.8px)}}
+/* smug win: wink, big toothy grin, brows up */
+#chibi.m-pass .ch-spark,#chibi.m-pass .ch-grin,#chibi.m-pass .ch-wink,#chibi.m-pass .ch-blush{opacity:1}
+#chibi.m-pass .ch-mouth,#chibi.m-pass .ch-eye-r{opacity:0}
+#chibi.m-pass .ch-eyes{animation:none}
+#chibi.m-pass .ch-brow-l{transform:translateY(-4px) rotate(-6deg)}
+#chibi.m-pass .ch-brow-r{transform:translateY(1px) rotate(8deg)}
+#chibi.m-pass .ch-head{transform:rotate(-6deg)}
+#chibi.m-pass .ch-body{animation:chhop .55s cubic-bezier(.3,1.6,.5,1) 2}
+#chibi.m-pass .ch-spark path{animation:chspark .8s ease-in-out infinite alternate}
+@keyframes chhop{40%{transform:translateY(-12px) scaleY(1.04)}80%{transform:translateY(0) scaleY(.96)}}
+@keyframes chspark{from{transform:scale(.7) rotate(0)}to{transform:scale(1.15) rotate(20deg)}}
+/* confused: round white eyes with tiny pupils, gritted teeth, brows shot up, sweat */
+#chibi.m-fail .ch-round,#chibi.m-fail .ch-grit,#chibi.m-fail .ch-sweat,#chibi.m-fail .ch-gloom,#chibi.m-fail .ch-q{opacity:1}
+#chibi.m-fail .ch-eyes,#chibi.m-fail .ch-mouth{opacity:0}
+#chibi.m-fail .ch-round .p{animation:chlook 1.1s ease-in-out infinite alternate}
+#chibi.m-fail .ch-brow-l{transform:translateY(-6px) rotate(-10deg)}
+#chibi.m-fail .ch-brow-r{transform:translateY(-6px) rotate(10deg)}
+#chibi.m-fail .ch-head{animation:chdizzy 1.6s ease-in-out infinite}
+#chibi.m-fail .ch-sweat{animation:chdrop 1.2s ease-in infinite}
+@keyframes chlook{from{transform:translateX(-2px)}to{transform:translateX(2px)}}
+@keyframes chdizzy{0%,100%{transform:rotate(5deg) translateY(2px)}50%{transform:rotate(-3deg) translateY(2px)}}
+@keyframes chdrop{0%{transform:translateY(0);opacity:1}100%{transform:translateY(8px);opacity:0}}
+/* sleeping: content closed eyes, small smile, snot bubble, dozing head */
+#chibi.m-sleep .ch-eyes{opacity:0}
+#chibi.m-sleep .ch-closed,#chibi.m-sleep .ch-z,#chibi.m-sleep .ch-snot{opacity:1}
+#chibi.m-sleep .ch-snot{animation:chsnot 2.4s ease-in-out infinite}
+#chibi.m-sleep .ch-z{animation:chz 2.4s ease-in-out infinite}
+#chibi.m-sleep .ch-head{animation:chdoze 2.4s ease-in-out infinite}
+#chibi.m-sleep .ch-body{animation:chbreathe 2.4s ease-in-out infinite}
+#chibi.m-sleep .bubble{opacity:.5}
+@keyframes chsnot{0%,100%{transform:scale(.4)}50%{transform:scale(1.2)}}
+@keyframes chdoze{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(-12deg) translateY(2px)}}
+@keyframes chz{0%{transform:translateY(4px);opacity:0}50%{opacity:1}100%{transform:translateY(-6px);opacity:0}}
+/* ---- full-body loops (one per state) */
+#chibi .ch-arm-up-l path{fill:#d9342b}
+#chibi .pg{fill:#fff}
+#chibi .ln{fill:none;stroke-width:1.2;opacity:.5}
+#chibi .ch-page{transform-box:fill-box;transform-origin:0 50%}
+#chibi .ch-laptop .lid{fill:#9aa5b1}
+#chibi .ch-laptop .logo{fill:#fff;stroke:none;opacity:.8}
+#chibi .ch-laptop .base{fill:#6b7681}
+#chibi .ch-paper .ch-hand,#chibi .ch-laptop .ch-hand,#chibi .ch-arm-up-l .ch-hand{opacity:1}
+#chibi .ch-tap-l,#chibi .ch-tap-r{transform-box:fill-box;transform-origin:50% 50%}
+#chibi .ch-smoke circle{fill:#d6d3cf;stroke-width:1.4}
+#chibi .ch-bar .bo{fill:#fff}
+#chibi .ch-bar .bf{fill:#ffd166;stroke:none;transform-box:fill-box;transform-origin:0 50%}
+#chibi .ch-arm-up-l,#chibi .ch-paper,#chibi .ch-laptop,#chibi .ch-smoke,#chibi .ch-bar{opacity:0;transition:opacity .25s}
+#chibi .ch-arm-up,#chibi .ch-arm-up-l{transform-box:fill-box;transform-origin:50% 100%}
+/* think: taps a foot, eyes go left and right, scratches */
+#chibi.m-think .ch-eyes{animation:chlookaround 3.2s ease-in-out infinite}
+@keyframes chtap{from{transform:rotate(0)}to{transform:rotate(-14deg)}}
+@keyframes chlookaround{0%,20%{transform:translate(4px,-1px) scaleY(.7)}30%,55%{transform:translate(-4px,-2px) scaleY(.7)}65%,100%{transform:translate(4px,-3px) scaleY(.7)}}
+/* talk: gestures with a hand, shifts the weight */
+#chibi.m-talk .ch-arm-l{animation:chgesture 1.6s ease-in-out infinite}
+#chibi.m-talk .ch-body{animation:chsway 2.4s ease-in-out infinite}
+@keyframes chgesture{0%,100%{transform:rotate(0)}25%{transform:rotate(-55deg)}50%{transform:rotate(-35deg)}75%{transform:rotate(-60deg)}}
+@keyframes chsway{0%,100%{transform:translateX(-1.5px)}50%{transform:translateX(1.5px) rotate(1deg)}}
+/* read: holds a sheet, the eyes run along the lines, a page turns now and then */
+#chibi.m-read .ch-paper{opacity:1}
+#chibi.m-read .ch-arm-l,#chibi.m-read .ch-arm-r{transform:rotate(-25deg)}
+#chibi.m-read .ch-arm-r{transform:rotate(25deg)}
+#chibi.m-read .ch-eyes{animation:chlines2 3.6s steps(1) infinite, chread 1.2s ease-in-out infinite}
+#chibi.m-read .ch-page{animation:chflip 3.6s ease-in-out infinite}
+#chibi.m-read .ch-head{transform:rotate(3deg) translateY(3px)}
+@keyframes chlines2{0%{transform:translate(-3px,1px)}33%{transform:translate(-3px,3px)}66%{transform:translate(-3px,5px)}}
+@keyframes chflip{0%,80%{transform:scaleX(1)}90%{transform:scaleX(-1)}100%{transform:scaleX(1)}}
+/* edit: types on a small laptop, stops to stretch now and then */
+#chibi.m-edit .ch-laptop{opacity:1}
+#chibi.m-edit .ch-pencil,#chibi.m-edit .ch-lines{opacity:0}
+#chibi.m-edit .ch-arm-r{animation:none;transform:rotate(30deg)}
+#chibi.m-edit .ch-arm-l{transform:rotate(-30deg)}
+#chibi.m-edit .ch-tap-l{animation:chkey .18s ease-in-out infinite alternate}
+#chibi.m-edit .ch-tap-r{animation:chkey .18s ease-in-out .09s infinite alternate}
+#chibi.m-edit .ch-head{animation:chtype 4s ease-in-out infinite}
+@keyframes chkey{from{transform:translateY(0)}to{transform:translateY(-3px)}}
+@keyframes chtype{0%,80%,100%{transform:translateY(3px) rotate(3deg)}88%{transform:translateY(-2px) rotate(-6deg)}}
+/* test: hops on the spot waiting, a bar fills up */
+#chibi.m-test .ch-bar{opacity:1}
+#chibi.m-test .ch-bar .bf{animation:chfill 2.4s ease-in-out infinite}
+#chibi.m-test .ch-body{animation:chwait .6s ease-in-out infinite}
+@keyframes chfill{0%{transform:scaleX(.02)}90%,100%{transform:scaleX(1)}}
+@keyframes chwait{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+/* pass: jumps with the fist up, then settles */
+#chibi.m-pass .ch-arm-up{opacity:1;animation:chfist .5s ease-in-out 3 alternate}
+#chibi.m-pass .ch-arm-r{opacity:0}
+@keyframes chfist{from{transform:translateY(0)}to{transform:translateY(-6px) rotate(-6deg)}}
+@keyframes chjump{0%,100%{transform:translateY(0)}20%{transform:translateY(2px) scaleY(.96)}50%{transform:translateY(-14px)}}
+/* fail: slumps, hands on the head, a puff of smoke */
+#chibi.m-fail .ch-arm-up,#chibi.m-fail .ch-arm-up-l,#chibi.m-fail .ch-smoke{opacity:1}
+#chibi.m-fail .ch-arm-l,#chibi.m-fail .ch-arm-r{opacity:0}
+#chibi.m-fail .ch-body{animation:chslump 2.4s ease-in-out infinite}
+#chibi.m-fail .ch-smoke circle{animation:chpuff 1.8s ease-out infinite;transform-box:fill-box;transform-origin:50% 50%}
+#chibi.m-fail .ch-smoke circle:nth-child(2){animation-delay:.3s}
+#chibi.m-fail .ch-smoke circle:nth-child(3){animation-delay:.6s}
+@keyframes chslump{0%,100%{transform:translateY(3px) scaleY(.97)}50%{transform:translateY(4px) scaleY(.95)}}
+@keyframes chpuff{0%{transform:scale(.3);opacity:0}30%{opacity:1}100%{transform:scale(1.3) translate(4px,-8px);opacity:0}}
+/* sleep: the head drops slowly, jerks up, dozes off again */
+#chibi.m-sleep .ch-head{animation:chnodoff 5s ease-in infinite}
+@keyframes chnodoff{0%{transform:rotate(-6deg)}70%{transform:rotate(-16deg) translateY(5px)}74%{transform:rotate(2deg) translateY(-2px)}80%,100%{transform:rotate(-6deg)}}
+/* ---- livelier: every state moves the whole figure */
+#chibi .ch-fig svg{transform-origin:50% 100%;animation:chidle 2.6s ease-in-out infinite}
+@keyframes chidle{0%,100%{transform:rotate(-2deg) translateY(0)}50%{transform:rotate(2deg) translateY(-3px)}}
+#chibi.m-sleep .ch-fig svg{animation:chsleepbody 4s ease-in-out infinite}
+@keyframes chsleepbody{0%,100%{transform:scale(1,1)}50%{transform:scale(1.03,.97)}}
+#chibi.m-think .ch-fig svg{animation:chthinkbody 2.2s ease-in-out infinite}
+@keyframes chthinkbody{0%,100%{transform:rotate(-4deg)}50%{transform:rotate(3deg) translateX(2px)}}
+#chibi.m-think .ch-head{animation:chponder2 1.4s ease-in-out infinite}
+@keyframes chponder2{0%,100%{transform:rotate(-10deg)}50%{transform:rotate(4deg)}}
+#chibi.m-think .ch-arm-up .ch-hand{animation:chscratch .18s ease-in-out infinite alternate}
+#chibi.m-think .ch-q{animation:chq2 1s ease-in-out infinite}
+@keyframes chq2{0%,100%{transform:translateY(0) rotate(-15deg) scale(1)}50%{transform:translateY(-7px) rotate(15deg) scale(1.2)}}
+#chibi.m-talk .ch-fig svg{animation:chtalkbody .5s ease-in-out infinite alternate}
+@keyframes chtalkbody{from{transform:translateY(0) rotate(-2deg)}to{transform:translateY(-4px) rotate(2deg)}}
+#chibi.m-talk .ch-head{animation:chnod2 .5s ease-in-out infinite alternate}
+@keyframes chnod2{from{transform:rotate(-6deg)}to{transform:rotate(6deg) translateY(1px)}}
+#chibi.m-talk .ch-arm-l{animation:chgesture 1s ease-in-out infinite}
+#chibi.m-talk .ch-arm-r{animation:chgesture2 1.3s ease-in-out infinite}
+@keyframes chgesture2{0%,100%{transform:rotate(0)}40%{transform:rotate(50deg)}70%{transform:rotate(25deg)}}
+#chibi.m-read .ch-fig svg{animation:chreadbody 2.4s ease-in-out infinite}
+@keyframes chreadbody{0%,100%{transform:rotate(-2deg)}50%{transform:rotate(2deg) translateY(-2px)}}
+#chibi.m-read .ch-head{animation:chreadhead 1.2s ease-in-out infinite alternate}
+@keyframes chreadhead{from{transform:rotate(-5deg) translateY(3px)}to{transform:rotate(6deg) translateY(3px)}}
+#chibi.m-read .ch-page{animation:chflip 2.4s ease-in-out infinite}
+#chibi.m-edit .ch-fig svg{animation:chtypebody .3s ease-in-out infinite alternate}
+@keyframes chtypebody{from{transform:translateY(0)}to{transform:translateY(-2px) rotate(.8deg)}}
+#chibi.m-edit .ch-head{animation:chtype2 2.4s ease-in-out infinite}
+@keyframes chtype2{0%,100%{transform:translateY(3px) rotate(4deg)}25%{transform:translateY(2px) rotate(-4deg)}50%{transform:translateY(3px) rotate(4deg)}75%{transform:translateY(-3px) rotate(-8deg)}}
+#chibi.m-edit .ch-tap-l{animation:chkey .12s ease-in-out infinite alternate}
+#chibi.m-edit .ch-tap-r{animation:chkey .12s ease-in-out .06s infinite alternate}
+#chibi.m-test .ch-fig svg{animation:chhop2 .45s cubic-bezier(.3,1.4,.5,1) infinite}
+@keyframes chhop2{0%,100%{transform:translateY(0) scaleY(1)}15%{transform:translateY(0) scaleY(.94)}50%{transform:translateY(-9px) scaleY(1.03)}}
+#chibi.m-test .ch-body{animation:none}
+#chibi.m-test .ch-bar .bf{animation:chfill 1.6s ease-in-out infinite}
+#chibi.m-pass .ch-fig svg{animation:chjump2 .6s cubic-bezier(.3,1.5,.5,1) infinite}
+@keyframes chjump2{0%,100%{transform:translateY(0) rotate(0)}20%{transform:translateY(2px) scaleY(.92)}50%{transform:translateY(-20px) rotate(-6deg)}}
+#chibi.m-pass .ch-body{animation:none}
+#chibi.m-pass .ch-arm-up{animation:chfist .3s ease-in-out infinite alternate}
+#chibi.m-fail .ch-fig svg{animation:chfailbody 2s ease-in-out infinite}
+@keyframes chfailbody{0%,100%{transform:translateY(3px) scaleY(.95)}50%{transform:translateY(5px) scaleY(.92)}}
+#chibi.m-fail .ch-head{animation:chno .5s ease-in-out infinite alternate}
+@keyframes chno{from{transform:rotate(-9deg) translateY(2px)}to{transform:rotate(9deg) translateY(2px)}}
+#chibi.m-sleep .ch-head{animation:chnodoff2 3.6s ease-in infinite}
+@keyframes chnodoff2{0%{transform:rotate(-6deg)}70%{transform:rotate(-24deg) translateY(8px)}74%{transform:rotate(6deg) translateY(-4px)}82%,100%{transform:rotate(-6deg)}}
+/* ---- idle: a cycle of little actions (looks around, yawns, waves, fixes the jacket) */
+#chibi.m-idle .ch-fig svg{animation:chidle 2.6s ease-in-out infinite}
+#chibi.m-idle .ch-eyes{animation:chidleeyes 9s ease-in-out infinite}
+#chibi.m-idle .ch-closed{animation:chidleshut 9s ease-in-out infinite}
+#chibi.m-idle .ch-mouth{animation:chidlemouth 9s ease-in-out infinite}
+#chibi.m-idle .ch-mouth-o{animation:chidleyawn 9s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 0}
+#chibi.m-idle .ch-head{animation:chidlehead 9s ease-in-out infinite}
+#chibi.m-idle .ch-arm-l{animation:chidlewave 9s ease-in-out infinite}
+#chibi.m-idle .ch-arm-r{animation:chidlejacket 9s ease-in-out infinite}
+@keyframes chidleeyes{0%,8%{transform:none;opacity:1}12%,22%{transform:translateX(-5px);opacity:1}26%,36%{transform:translateX(5px);opacity:1}40%,44%{transform:none;opacity:1}46%,60%{opacity:0}62%,100%{transform:none;opacity:1}}
+@keyframes chidleshut{0%,45%{opacity:0}46%,60%{opacity:1}62%,100%{opacity:0}}
+@keyframes chidlemouth{0%,45%{opacity:1}46%,60%{opacity:0}62%,100%{opacity:1}}
+@keyframes chidleyawn{0%,45%{opacity:0;transform:scaleY(.2)}50%,56%{opacity:1;transform:scaleY(1.5)}60%{opacity:1;transform:scaleY(.3)}62%,100%{opacity:0}}
+@keyframes chidlehead{0%,8%{transform:none}12%,22%{transform:rotate(-6deg)}26%,36%{transform:rotate(6deg)}40%,45%{transform:none}50%,56%{transform:rotate(-8deg) translateY(-2px)}62%,100%{transform:none}}
+@keyframes chidlewave{0%,66%{transform:none}70%{transform:rotate(-150deg)}73%{transform:rotate(-125deg)}76%{transform:rotate(-155deg)}79%{transform:rotate(-125deg)}82%{transform:rotate(-150deg)}88%,100%{transform:none}}
+@keyframes chidlejacket{0%,88%{transform:none}91%{transform:rotate(20deg) translateY(-3px)}94%{transform:rotate(-5deg)}97%,100%{transform:none}}
+/* ---- sleep: deep breathing, a snot bubble that grows and pops, z's rising one after another */
+#chibi.m-sleep .ch-fig svg{animation:chsleepbody 3s ease-in-out infinite}
+@keyframes chsleepbody{0%,100%{transform:scale(1,1)}50%{transform:scale(1.06,.94)}}
+#chibi.m-sleep .ch-snot{animation:chsnotpop 3s ease-in-out infinite}
+@keyframes chsnotpop{0%{transform:scale(.3);opacity:1}70%{transform:scale(1.6);opacity:1}74%{transform:scale(2);opacity:0}100%{transform:scale(.3);opacity:0}}
+#chibi.m-sleep .ch-z{animation:none;opacity:1}
+#chibi.m-sleep .ch-z text{animation:chzrise 2.4s ease-out infinite;transform-box:fill-box;transform-origin:50% 50%}
+#chibi.m-sleep .ch-z text:nth-child(2){animation-delay:1.2s}
+@keyframes chzrise{0%{transform:translate(-6px,10px) scale(.6);opacity:0}30%{opacity:1}100%{transform:translate(6px,-12px) scale(1.4);opacity:0}}
+#chibi.m-sleep .ch-mouth{animation:chsleepmouth 3s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 50%}
+@keyframes chsleepmouth{0%,100%{transform:scaleX(1)}50%{transform:scaleX(.6) scaleY(1.4)}}
+#aibtn{display:inline-flex;align-items:center;gap:5px;padding-left:6px;padding-right:9px}
+#aibtn[hidden]{display:none}
+#aibtn svg{width:22px;height:26px}
+#aibtn svg *{stroke:var(--ink,#1d1d1b);stroke-width:3}
+#aibtn .ch-face{fill:#f6d2b0}
+#aibtn .ch-hair{fill:#2b2522}
+#aibtn .e{fill:#1d1d1b;stroke:none}
+#aibtn .m{fill:none}
+#aibtn span{font:700 11px var(--mono)}
+#aibtn:not(.on){opacity:.55}
+#aibtn:not(.on) .e{transform:scaleY(.15);transform-box:fill-box;transform-origin:50% 50%}
+#aibtn{background:var(--white,#fff)}
+#aibtn.on{background:#ffe27a}
+#head #q,#head .btn{height:38px;box-sizing:border-box}
+#head .btn{display:inline-flex;align-items:center}
+/* symbols above the character: they say the state whatever the character shows (they replace the drawn one's own) */
+#chibi .ch-q,#chibi .ch-z,#chibi .ch-sweat{display:none}
+#chibi .ch-sym{position:absolute;left:0;right:0;top:-22px;height:30px;display:flex;justify-content:center;align-items:flex-end;gap:5px;pointer-events:none}
+#chibi .ch-sym i{display:none;font:700 22px/1 "Space Grotesk",sans-serif;font-style:normal;color:var(--ink);text-shadow:0 0 3px #fff,0 0 3px #fff}
+#chibi[data-sym=think] .ch-sym i{display:block;width:9px;height:9px;border-radius:50%;background:#fff;border:2px solid var(--ink);animation:chdot 1.2s ease-in-out infinite}
+#chibi[data-sym=think] .ch-sym i:nth-child(2){animation-delay:.2s}
+#chibi[data-sym=think] .ch-sym i:nth-child(3){animation-delay:.4s}
+#chibi[data-sym=confused] .ch-sym i{display:block;color:#5b4bd6;animation:chwob 1s ease-in-out infinite alternate}
+#chibi[data-sym=confused] .ch-sym i::before{content:"?"}
+#chibi[data-sym=confused] .ch-sym i:nth-child(2){font-size:30px;margin-bottom:5px;animation-delay:-.5s}
+#chibi[data-sym=ask] .ch-sym i:first-child{display:block;width:26px;height:26px;border-radius:50%;border:2px solid var(--ink);background:#ffe27a;text-align:center;line-height:25px;text-shadow:none;animation:chblink .8s ease-in-out infinite alternate}
+#chibi[data-sym=ask] .ch-sym i:first-child::before{content:"!"}
+#chibi[data-sym=fail] .ch-sym{justify-content:flex-end;top:6px;right:8px}
+#chibi[data-sym=fail] .ch-sym i:first-child{display:block;width:11px;height:11px;margin-bottom:12px;background:#8fd3ff;border:2px solid var(--ink);border-radius:0 50% 50% 50%;rotate:45deg;animation:chsweat 1.2s ease-in infinite}
+#chibi[data-sym=sleep] .ch-sym{justify-content:flex-end}
+#chibi[data-sym=sleep] .ch-sym i{display:block;opacity:0;font-size:15px;animation:chzz 2.4s ease-out infinite}
+#chibi[data-sym=sleep] .ch-sym i::before{content:"z"}
+#chibi[data-sym=sleep] .ch-sym i:nth-child(2){font-size:19px;animation-delay:.8s}
+#chibi[data-sym=sleep] .ch-sym i:nth-child(3){font-size:23px;animation-delay:1.6s}
+#chibi[data-sym=confused] .ch-fig>svg,#chibi[data-sym=confused] .ch-fig>img{animation:chlost 1.8s ease-in-out infinite;transform-origin:50% 100%}
+#chibi[data-sym=ask] .ch-fig>svg,#chibi[data-sym=ask] .ch-fig>img{animation:chhop2 1.1s cubic-bezier(.3,1.4,.5,1) infinite;transform-origin:50% 100%}
+@keyframes chdot{0%,60%,100%{transform:translateY(0);opacity:.45}30%{transform:translateY(-8px);opacity:1}}
+@keyframes chwob{from{transform:rotate(-18deg) translateY(0)}to{transform:rotate(18deg) translateY(-4px)}}
+@keyframes chblink{from{transform:scale(1)}to{transform:scale(1.22)}}
+@keyframes chsweat{0%{transform:translate(-5px,-5px);opacity:0}25%{opacity:1}100%{transform:translate(14px,14px);opacity:0}}
+@keyframes chzz{0%{transform:translate(-6px,8px);opacity:0}30%{opacity:1}100%{transform:translate(10px,-18px);opacity:0}}
+@keyframes chlost{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(6deg)}}
+
+/* toasts move up, under the graph bar, to leave the corner to the chibi */
+#toasts{top:126px;bottom:auto;flex-direction:column}
+.gcard.touch{animation:atouch 1.6s ease-out}
+@keyframes atouch{0%{box-shadow:0 0 0 6px #ffe27a}100%{box-shadow:0 0 0 0 transparent}}

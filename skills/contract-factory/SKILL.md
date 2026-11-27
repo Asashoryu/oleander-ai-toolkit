@@ -29,6 +29,22 @@ On the page, live mode adds: a `LIVE` dot (red when the server is gone); a strip
 
 The export uses the `contract-tools.py` shipped with `contract-init` (tool version 21 or later), so it works on a workspace whose own copy is older.
 
+### Following an agent (experimental)
+
+`serve --agents [CHARACTER]` follows the Claude Code sessions of the project and shows them through a character with a speech bubble. `lupin` (the default) is drawn by the page. Any other character is a local folder `~/.local/share/contract-factory/characters/<name>/` with its images and a `character.json`: `{"states": {"idle": "idle.gif", ...}, "icon": "icon.png"}`; the states are `sleep`, `idle`, `think`, `talk`, `read`, `edit`, `work`, `test`, `pass`, `fail` (a missing state uses `idle`). The toolkit ships no images for them. `serve --help` lists the characters found. A pack may also give `confused` and `ask`; without them `think` and `talk` are used.
+
+| State | When |
+|---|---|
+| think | a message of the user or the result of a tool arrived and the agent has done nothing else yet |
+| talk | the agent writes a message |
+| read, edit, test, work | a tool is running (it stays, without falling asleep, until the result) |
+| pass, fail | a test passed; an action failed |
+| confused | 2 failed actions in a row, or the same file edited 4 times in 2 minutes with no test passing |
+| ask | the agent asked a question with `AskUserQuestion` (permission requests are not recognised) |
+| idle, then sleep | the turn is over; asleep after 25 seconds. A session silent for 10 minutes (30 with a question) is taken as closed |
+
+Symbols above the character (dots, question marks, exclamation mark, drop, z) show the state for every character.
+
 ## What the page shows
 
 A warm workbench style: cream cards, 2px ink outlines, hard offset shadows, a dot grid, Space Grotesk and Space Mono (fonts, `marked` and `mermaid` load from CDNs; without network the View falls back to plain text).

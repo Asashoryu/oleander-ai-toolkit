@@ -280,6 +280,7 @@ One script, `contract-tools.py` in the tests folder, run from the project root. 
 | `header --file <path[:lines]> --why <note> ...` | Prints the position header from `flow.json` and the contracts; exit 3 and no header if a file is an uncontracted zone |
 | `reply --contract <name>... --file <path>... --text <description> --option <proposal>...` | Prints the one fixed format of a reply: the contracts and files involved after 📄, a line, the description, a line, the numbered proposals. Every contract name and every existing file path, also inside the description and the proposals, becomes a link that opens it. Works without a workspace too (nothing is then linked) |
 | `summary` | Tickets by status and direction, scope, lint result, and whether anything is open |
+| `export [--out FILE]` | Writes as JSON the contracts (level, edges, files, Purpose, View), every clause with its verification, `Enforced on` and `covered-by`, the 🟢/🟡 citations of each View, and the tickets with their log. Reads only, edits nothing; `contract-factory` draws it |
 | `handoff --stopped-at S [--why W --decisions D --next N --skills K]` | Writes the handoff file with the fixed sections, scope and tickets filled in |
 
 ## Quotes and position

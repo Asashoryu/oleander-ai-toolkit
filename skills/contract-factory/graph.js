@@ -1,15 +1,18 @@
-// contract-factory graph view: contracts by level, clause rows, covered-by edges from clause to clause.
-// Small cards by default; a click opens a card and the cards bound to it (clause rows), a click on a clause opens its text; wrapped rows, broken chains,
+// contract-factory graph view: contracts as a tree (each under its main parent), clause rows, covered-by edges from clause to clause.
+// Small cards by default; a click opens a card and the cards bound to it (clause rows), a click on a clause opens its text; broken chains,
 // flowing edges on the focused and the agent's chain, agent pulses, a side panel with the whole contract,
 // and smooth moves when live data changes.
 // Sections: index, layout, cards, edges, broken chains, focus, panel, pulses, pan/zoom, api.
 (function () {
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const W = 280, GAP_X = 50, GAP_ROW = 70, GAP_Y = 190, PAD = 80, LABEL = 90, MAX_ROW = 10, MOVE = 480;
+  // GAP_X between subtrees, GAP_Y between a level and the next; leaf children from STACK_FROM up are stacked in
+  // columns of about STACK_ROWS, each with a trunk TRUNK px to the left of its cards; BUS: height of the elbow above the children
+  const W = 280, GAP_X = 70, GAP_Y = 120, GAP_STACK_X = 60, GAP_STACK_Y = 26, PAD = 80, LABEL = 130, MOVE = 480;
+  const STACK_FROM = 4, STACK_ROWS = 5, TRUNK = GAP_STACK_X / 2, GUTTER = 14, BUS = 44;
   const isOpen = t => t.status === "open" || t.status === "rerouted";
 
   // ------------------------------------------------------------------ index
-  let D, C, K, down, up, tByKey, kids, levels, lv, pos, broken;
+  let D, C, K, down, up, tByKey, kids, levels, lv, pos, broken, main, tree;
   const linked = key => down[key].length || (up[key] || []).length || tByKey[key] || broken[key];
   function load(data) {
     D = data; C = {}; K = {}; down = {}; up = {}; tByKey = {}; kids = {}; levels = {}; pos = {}; broken = {};
@@ -34,42 +37,71 @@
       lv.slice(1).forEach(l => { levels[l].sort((a, b) => bary(a, x => C[x].implements) - bary(b, x => C[x].implements)); setPos(l); });
       lv.slice(0, -1).reverse().forEach(l => { levels[l].sort((a, b) => bary(a, x => kids[x]) - bary(b, x => kids[x])); setPos(l); });
     }
+    plant();
   }
 
-  // ------------------------------------------------------------------ layout: levels in rows of at most MAX_ROW, children kept under their main parent
-  function rowsOf(l) {
-    const groups = [];
-    levels[l].forEach(id => {
-      const p = C[id].implements.filter(x => C[x]).sort((a, b) => (pos[a] ?? 9) - (pos[b] ?? 9))[0] || "";
-      const g = groups[groups.length - 1];
-      if (g && g.p === p) g.ids.push(id); else groups.push({ p, ids: [id] });
+  // Most contracts have one parent, so the graph is drawn as a tree: each contract hangs under its main parent,
+  // the one it shares most clause links with (then the closest level, then the name). Other parents stay as faint arcs.
+  function plant() {
+    main = {}; tree = {};
+    D.contracts.forEach(c => tree[c.id] = []);
+    const links = (p, c) => C[p].clauses.reduce((n, k) => n + down[p + "#" + k.name].filter(r => K[r].contract === c).length, 0);
+    D.contracts.forEach(c => {
+      const ps = c.implements.filter(p => C[p] && C[p].level < c.level)
+        .sort((a, b) => links(b, c.id) - links(a, c.id) || C[b].level - C[a].level || a.localeCompare(b));
+      if (ps.length) { main[c.id] = ps[0]; tree[ps[0]].push(c.id); }
     });
-    const rows = [[]];
-    groups.forEach(g => {
-      for (let i = 0; i < g.ids.length; i += MAX_ROW) {
-        const part = g.ids.slice(i, i + MAX_ROW), row = rows[rows.length - 1];
-        if (row.length && row.length + part.length > MAX_ROW) rows.push([...part]); else row.push(...part);
-      }
-    });
-    return rows;
+    Object.values(tree).forEach(ch => ch.sort((a, b) => (pos[a] ?? .5) - (pos[b] ?? .5) || a.localeCompare(b)));
+  }
+
+  // ------------------------------------------------------------------ layout: a tidy tree, every subtree in its own column of space
+  // a block is what sits side by side under a parent: one subtree, or the stack of its leaf children
+  function blocksOf(ids) {
+    const leaves = ids.filter(id => !tree[id].length);
+    if (leaves.length < STACK_FROM) return ids.map(id => measure(id));
+    const cols = Math.max(2, Math.ceil(leaves.length / STACK_ROWS)), rows = Math.ceil(leaves.length / cols);
+    const names = [...leaves].sort((a, b) => C[a].name.localeCompare(C[b].name));
+    const stack = { cols: Array.from({ length: cols }, (_, i) => names.slice(i * rows, (i + 1) * rows)).filter(c => c.length) };
+    stack.w = stack.cols.length * W + (stack.cols.length - 1) * GAP_STACK_X;
+    const inner = ids.filter(id => tree[id].length).map(id => measure(id));
+    inner.splice(Math.floor(inner.length / 2), 0, stack);
+    return inner;
+  }
+  const across = blocks => blocks.reduce((s, b) => s + b.w, 0) + GAP_X * Math.max(0, blocks.length - 1);
+  function measure(id) {
+    const below = tree[id].length ? blocksOf(tree[id]) : [];
+    return { id, below, w: Math.max(W, across(below)) };
   }
   function layout() {
-    const all = lv.map(l => [l, rowsOf(l)]);
-    const widest = Math.max(1, ...all.flatMap(([, rs]) => rs.map(r => r.length)));
-    const totalW = widest * W + (widest - 1) * GAP_X;
-    let y = PAD;
-    labels.innerHTML = "";
-    all.forEach(([l, rs], i) => {
-      if (i) labels.insertAdjacentHTML("beforeend", `<div class="gband" style="top:${y - GAP_Y / 2}px;width:${totalW + LABEL + PAD * 2}px"></div>`);
-      labels.insertAdjacentHTML("beforeend", `<div class="glvl" style="left:${PAD}px;top:${y}px">L${l}</div>`);
-      rs.forEach((ids, r) => {
-        const rowW = ids.length * W + (ids.length - 1) * GAP_X;
-        let x = PAD + LABEL + (totalW - rowW) / 2, h = 0;
-        ids.forEach(id => { const el = cards.get(id); el.style.left = x + "px"; el.style.top = y + "px"; el._x = x; el._y = y; x += W + GAP_X; h = Math.max(h, el.offsetHeight); });
-        y += h + (r < rs.length - 1 ? GAP_ROW : GAP_Y);
+    // roots with children first, lone contracts after them
+    const roots = D.contracts.filter(c => !main[c.id]).map(c => c.id).sort((a, b) => !!tree[b].length - !!tree[a].length || a.localeCompare(b));
+    const forest = roots.map(measure), totalW = Math.max(W, across(forest));
+    // the top of each level: below the tallest card of the level above (the first one of a stack: a stack grows downwards in its own space)
+    const tall = {}, note = id => tall[C[id].level] = Math.max(tall[C[id].level] || 0, cards.get(id).offsetHeight);
+    const scan = bs => bs.forEach(b => { if (b.cols) b.cols.forEach(col => note(col[0])); else { note(b.id); scan(b.below); } });
+    scan(forest);
+    const top = {}; let y = PAD;
+    lv.forEach(l => { top[l] = y; y += (tall[l] || 0) + GAP_Y; });
+    let bottom = 0;
+    const put = (id, x, yy, stacked) => {
+      const el = cards.get(id);
+      el.style.left = x + "px"; el.style.top = yy + "px"; el._x = x; el._y = yy; el._stack = stacked;
+      el._bus = top[C[id].level] - BUS;  // where the elbow from the main parent turns
+      bottom = Math.max(bottom, yy + el.offsetHeight);
+    };
+    const place = (b, x) => {
+      if (b.cols) return b.cols.forEach((col, i) => {
+        let yy = top[C[col[0]].level];
+        col.forEach(id => { put(id, x + i * (W + GAP_STACK_X), yy, true); yy += cards.get(id).offsetHeight + GAP_STACK_Y; });
       });
-    });
-    bounds = { w: totalW + LABEL + PAD * 2, h: y - GAP_Y + PAD };
+      put(b.id, x + (b.w - W) / 2, top[C[b.id].level], false);
+      let cx = x + (b.w - across(b.below)) / 2;
+      b.below.forEach(s => { place(s, cx); cx += s.w + GAP_X; });
+    };
+    let x = PAD + LABEL;
+    forest.forEach(b => { place(b, x); x += b.w + GAP_X; });
+    labels.innerHTML = lv.map(l => `<div class="glvl" style="left:${PAD}px;top:${top[l]}px">L${l}</div>`).join("");
+    bounds = { w: totalW + LABEL + PAD * 2, h: bottom + PAD };
     world.style.width = bounds.w + "px"; world.style.height = bounds.h + "px";
     svg.setAttribute("width", bounds.w); svg.setAttribute("height", bounds.h);
   }
@@ -93,7 +125,9 @@
       const brk = broken[key] && !tByKey[key] ? ` gbrk ${broken[key]}` : "";
       return `<div class="gcl${brk}" data-k="${esc(key)}" title="${esc(k.text)}"><i class="${out ? "out" : ""} ${inn ? "in" : ""}"></i><span class="gn">${esc(k.name)}</span>${tByKey[key] ? `<em>●</em>` : brk ? `<em class="w" title="dipende da un ticket aperto">⚠</em>` : ""}</div>`;
     }).join("");
-    return `<div class="gfar" data-c="${esc(c.id)}"><span class="kind ${kc}">${kl}</span><button class="gread" data-read="${esc(c.id)}" title="leggi il contratto">leggi →</button><b>${esc(c.name)}</b><span class="dots">${dots}</span></div>
+    const more = c.implements.filter(p => C[p] && p !== main[c.id]);
+    const extra = more.length ? `<span class="gmulti" title="implementa anche: ${esc(more.map(p => C[p].name).join(", "))}">+${more.length} padr${more.length === 1 ? "e" : "i"}</span>` : "";
+    return `<div class="gfar" data-c="${esc(c.id)}"><span class="kind ${kc}">${kl}</span><button class="gread" data-read="${esc(c.id)}" title="leggi il contratto">leggi →</button><b>${esc(c.name)}</b><span class="dots">${dots}</span>${extra}</div>
       <div class="gch" data-c="${esc(c.id)}"><span class="kind ${kc}">${kl}</span>${nOpen ? `<span class="gt">${nOpen} ticket</span>` : nBrk ? `<span class="gt w">⚠ dipende</span>` : ""}<b>${esc(c.name)}</b>
         <span class="gid">${esc(c.id)}</span><button class="gread" data-read="${esc(c.id)}" title="leggi il contratto">leggi →</button></div>
       <div class="grows">${rows}${hidden ? `<div class="gmore">+ ${hidden} clausol${hidden === 1 ? "a" : "e"} senza legami</div>` : ""}</div>`;
@@ -120,15 +154,37 @@
   // ------------------------------------------------------------------ edges: kept by key, so new ones draw in and old ones fade out
   const rowEl = key => world.querySelector(`.gcl[data-k="${CSS.escape(key)}"]`);
   const at = (el, card) => ({ x: card.offsetLeft + el.offsetLeft, y: card.offsetTop + el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
+  function elbow(pts, r = 14) {  // straight segments with rounded corners
+    pts = pts.filter((p, i) => !i || Math.abs(p[0] - pts[i - 1][0]) > .5 || Math.abs(p[1] - pts[i - 1][1]) > .5);
+    let d = `M${pts[0]}`;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [p, q, n] = [pts[i - 1], pts[i], pts[i + 1]];
+      const toward = o => { const len = Math.hypot(o[0] - q[0], o[1] - q[1]) || 1, k = Math.min(r, len / 2) / len; return [q[0] + (o[0] - q[0]) * k, q[1] + (o[1] - q[1]) * k]; };
+      d += ` L${toward(p)} Q${q} ${toward(n)}`;
+    }
+    return d + ` L${pts[pts.length - 1]}`;
+  }
   function geometry(key) {
     const [t, rest] = [key[0], key.slice(2)], [a, b] = rest.split(">");
     if (t === "c") {
       const A = cards.get(a), B = cards.get(b); if (!A || !B) return null;
       const x1 = A.offsetLeft + W / 2, y1 = A.offsetTop + A.offsetHeight, x2 = B.offsetLeft + W / 2, y2 = B.offsetTop, m = Math.max(40, (y2 - y1) / 2);
-      return `M${x1},${y1} C${x1},${y1 + m} ${x2},${y2 - m} ${x2},${y2}`;
+      if (main[b] !== a) return `M${x1},${y1} C${x1},${y1 + m} ${x2},${y2 - m} ${x2},${y2}`;
+      const busY = B.offsetTop - (B._y - B._bus);  // follows the card while it moves
+      if (!B._stack) return elbow([[x1, y1], [x1, busY], [x2, busY], [x2, y2]]);
+      const tx = B.offsetLeft - TRUNK, mid = B.offsetTop + 30;
+      return elbow([[x1, y1], [x1, busY], [tx, busY], [tx, mid], [B.offsetLeft, mid]]);
     }
     const ra = rowEl(a), rb = rowEl(b); if (!ra || !rb || !ra.closest(".gcard.x") || !rb.closest(".gcard.x")) return null;
     const A = at(ra, ra.closest(".gcard")), B = at(rb, rb.closest(".gcard"));
+    const card = rb.closest(".gcard");
+    if (card._stack && card !== ra.closest(".gcard")) {
+      // into a stacked card: down the gutter left of its column, then in from the side, never behind the cards above
+      const gx = card.offsetLeft - GUTTER, fromX = gx < A.x + A.w / 2 ? A.x : A.x + A.w, s = fromX === A.x ? -1 : 1;
+      const y1 = A.y + 11, y2 = B.y + 11, turn = Math.max(y1, Math.min(y2, card.offsetTop - (card._y - card._bus))), m = Math.max(50, Math.abs(gx - fromX) / 2);
+      const r = Math.min(10, Math.max(0, y2 - turn));
+      return `M${fromX},${y1} C${fromX + s * m},${y1} ${gx},${turn - 60} ${gx},${turn} L${gx},${y2 - r} Q${gx},${y2} ${gx + r},${y2} L${B.x},${y2}`;
+    }
     const right = B.x + B.w / 2 >= A.x + A.w / 2, s = right ? 1 : -1, sx = right ? A.x + A.w : A.x, sy = A.y + 11, ey = B.y + 11;
     const same = Math.abs(B.x - A.x) < W, ex = same ? sx : (right ? B.x : B.x + B.w), c2 = same ? s : -s, dx = Math.max(60, Math.abs(ex - sx) / 3);
     return `M${sx},${sy} C${sx + s * dx},${sy} ${ex + c2 * dx},${ey} ${ex},${ey}`;
@@ -153,6 +209,7 @@
         if (known && !known.has(key)) p.classList.add("enter");
         g.appendChild(p); paths.set(key, p);
       }
+      if (key[0] === "c") { const [from, to] = key.slice(2).split(">"); p.classList.toggle("extra", main[to] !== from); }
       const d = geometry(key); p.classList.toggle("off", !d); if (d) p.setAttribute("d", d);
       if (p.classList.contains("enter")) { p.setAttribute("pathLength", "1"); setTimeout(() => { p.classList.remove("enter"); p.removeAttribute("pathLength"); }, 1300); }
       const b = key.slice(2).split(">")[1];
@@ -324,7 +381,14 @@
   let tx = 0, ty = 0, sc = 1;
   function apply() { world.style.transform = `translate(${tx}px,${ty}px) scale(${sc})`; }
   const animate = () => { world.style.transition = "transform .35s cubic-bezier(0.22,1,0.36,1)"; apply(); setTimeout(() => world.style.transition = "", 360); };
-  function fit() { const r = view.getBoundingClientRect(); sc = Math.min(r.width / bounds.w, r.height / bounds.h, 1); tx = (r.width - bounds.w * sc) / 2; ty = 10; apply(); }
+  function fit() {  // the whole graph; if a card would end up under the legend, fit it in the space beside the legend
+    const r = view.getBoundingClientRect(), legend = document.getElementById("glegend");
+    const place = left => { sc = Math.min((r.width - left) / bounds.w, r.height / bounds.h, 1); tx = left + (r.width - left - bounds.w * sc) / 2; ty = 10; };
+    place(0);
+    const lw = legend.offsetWidth + 20, lh = legend.offsetHeight + 20;
+    if ([...cards.values()].some(e => tx + e._x * sc < lw && ty + (e._y + e.offsetHeight) * sc > r.height - lh)) place(lw - PAD * sc);
+    apply();
+  }
   view.addEventListener("wheel", e => {
     e.preventDefault(); const r = view.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
     const ns = Math.min(2.5, Math.max(.06, sc * Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0015))));

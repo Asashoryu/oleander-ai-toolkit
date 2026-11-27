@@ -50,15 +50,15 @@ How a clause is proven: one row per clause in the Verification section, with a t
 **Clause**
 A single checkable fact a contract imposes on its enforced files, precise enough to leave no grey zone. Coarse at high levels, exact at the leaves. Referenced as `<contract id>#<clause name>`; tickets point to the clause violated.
 **Contract tools**
-The one script, `contract-tools.py` in the tests folder, that does everything a script can decide: `lint`, `verify`, and the commands that write tickets, clauses, edges, scope and handoff. Agents write prose; every structured part goes through it, and each editing command ends by running the lint.
+The one script, `contract-tools.py` in the tests folder, that does everything a script can decide: `lint`, `verify`, and the commands that write tickets, the `off_contract` register, clauses, edges, scope and handoff. Agents write prose; every structured part goes through it, and each editing command ends by running the lint.
 **Contract lint**
-The `lint` command of contract-tools. It checks the rigid parts of the template (header, graph, sections, names, verification rows, stale verification files, size), every reference in contracts and tickets (links, paths, `contract#clause`, `file:line`), coverage of the contracted domain by leaf contracts (`ZONE`), and tickets (format, log, states). It regenerates the links block of every contract and `contracts/INDEX.md`. A contract that fails it goes to contract refinement before any other check.
+The `lint` command of contract-tools. It checks the rigid parts of the template (header, graph, sections, names, verification rows, stale verification files, size), every reference in contracts and tickets (links, paths, `contract#clause`, `file:line`), coverage of the contracted domain (each file enforced by a leaf or recorded in `off_contract.md`, otherwise `OFF CONTRACT`), the `off_contract` register and its flow ticket, and tickets (format, log, states). It regenerates the links block of every contract and `contracts/INDEX.md`. A contract that fails it goes to contract refinement before any other check.
 **Stub**
 A verification created by `clause add` that fails until it is written ("not written yet"). It makes a clause with no code or no check yet visible as a failing clause with a ticket, never a silent gap.
 **Sweep**
-`ticket sweep`, run at the start of every parity check: closes as `obsolete` the tickets whose clause is gone, as `resolved` the code tickets whose verification now passes, and reopens the resolved ticket whose verification fails again.
+`ticket sweep`, run at the start of every parity check: closes as `obsolete` the tickets whose clause is gone, as `resolved` the code tickets whose verification now passes, and reopens the resolved ticket whose verification fails again. The flow ticket is exempt.
 **Workspace**
-The single folder where a workflow keeps its contracts, tickets and handoffs, together with a README explaining the flow, the formats and the configuration. Its location, and that of the tests folder, are always chosen at setup.
+The single folder where a workflow keeps its contracts, the `off_contract` register, the supporting documents under `docs/`, tickets and handoffs, together with a README explaining the flow, the formats and the configuration. Its location, and that of the tests folder, are always chosen at setup.
 **Contract graph**
 All contracts of a project, in one flat folder, linked as a directed acyclic graph by two header fields written on both sides of every edge: `implements` (the parent contracts, none on a root) and `enforces` (the child contracts, or for a leaf the files). A contract can have several parents, so a shared requirement (security, quality) is written once as its own contract. A contract's ID is its file name without `.md` (e.g. `auth_session`).
 **Root**
@@ -75,27 +75,31 @@ How far a contract is from the roots: computed by the lint as the longest chain 
 **Contracted domain**
 The part of the codebase that is governed by contracts. Code outside it is ignored by parity checks.
 
-**Uncontracted zone**
-A file inside the contracted domain, not excluded, that no leaf contract enforces. Found mechanically by comparing the file list with all enforced files, announced whenever found, with a proposal to contract it.
+**Off contract**
+An entry of `off_contract.md`: a decision taken outside the contracts, a file inside the contracted domain that no leaf enforces (`uncontracted`), or a new requirement not yet contracted (`requirement`). Descriptive, not a gate: it is written down with its risk of desynchronization, the user may continue (now or in batch before re-contracting), and it stays visible until it is re-contracted or accepted and removed. Every file the lint finds uncovered must be recorded as `uncontracted`, otherwise it reports `OFF CONTRACT`.
+**Flow ticket**
+The one ticket not tied to a clause, `T-off_contract` (`kind: flow`, `contract: -`, `clause: -`, direction `contract`). It follows the `off_contract` register: open while the register has entries, resolved when it is empty. The lint keeps the two in step, so a hand edit of the register is enough.
+**Supporting document**
+A report, research note, use case or reference under `<workspace>/docs/`, with front matter (`title`, `kind`, `supports`, `date`, `status`). It is evidence, not an obligation: a decision or a requirement lives in a contract or in `off_contract.md`, never only in a document. A final document supports at least one contract, or is a reference; a draft may still be unattached. The lint checks its front matter, links and quotes and regenerates the index in `docs/README.md`.
 **Notes**
 The optional last section of a contract, listing each term, function or name used in it whose meaning the text does not explain.
 **Reverse contracting**
 Writing one contract from listed sources (code, documents, contracts): every source read, every responsibility documented, every clause given a verification. Repeated for each part of a repository, then grouped under parents by `recontract`.
 **Statement check**
-The procedure that runs, while contract-flow is active, before the agent answers any question or request about the system: search the contracts by quote (`find`, `which-contracts`), then compare the request with the quotes found and with the code they enforce, with one of three outcomes (`compatible`, `contradicts`, `undecidable`). If no contract covers it, the agent stops and announces an uncontracted zone. Any difference found, accepted or postponed, becomes a ticket at once.
+The procedure that runs, while contract-flow is active, before the agent answers any question or request about the system: search the contracts by quote (`find`, `which-contracts`), then compare the request with the quotes found and with the code they enforce, with one of three outcomes (`compatible`, `contradicts`, `undecidable`). If no contract covers it, the agent announces `off contract` and records the decision, file or requirement in `off_contract.md`; the user may continue, now or in batch before re-contracting. Any difference found, accepted or postponed, becomes a ticket at once.
 **Quote**
 The exact text of a clause, printed by `contract-tools quote` as a block (`quote — contract#clause (path:line)` and the text under `>`). The only way the agent shows what a contract says: never from memory, never paraphrased. The lint rejects a quote in a document whose text differs from the contract.
 **Position header**
 The block printed by `contract-tools header` from the flow state (`flow.json`) and the contracts: flow, step, contract and clause, ticket, scope, files treated. Available on request; no longer required in replies.
 
 **Reply format**
-The one fixed form of an agent reply while `contract-flow` is active, printed by `contract-tools reply`: the contracts and files involved after 📄, each a link that opens it, a line, a concise description in plain language, a line, numbered proposals. Nothing else is imposed on the wording.
+The fixed form of an agent reply while `contract-flow` is active, printed by `contract-tools reply`. **In contract** (default): the contracts and files involved after 📄, each a link that opens it, a line, a concise description in plain language, a line, numbered proposals. **Out of contract** (`--outside <name>`): a `⚠️ OUT OF CONTRACT` banner, the `Decision` and `Risk` of the register entry, the description and the proposals; it describes the risk of desynchronization and lets the user continue, it does not prescribe. Nothing else is imposed on the wording.
 
 **Parity**
 The state where a contract and what it covers agree 1:1. Checked contract ↔ the contracts it enforces (their written clauses cover its clauses) and, for leaf contracts, contract ↔ code. Gaps, outdated contracts and off-template contracts are not parity problems: they are solved by refinement. A higher-level contract cares only that its own statements hold, not how lower levels achieve them; verifying it may still require inspecting everything beneath it.
 
 **Ticket**
-A discrepancy between a contract and the code, recorded the moment any skill or the statement check finds it, without asking. Identified as `T-<name>` (a name, see above). There is **one ticket per clause** for the whole life of the project: it is reopened, never duplicated. A ticket is written only with `contract-tools ticket`, which keeps a log of timestamped events (`opened`, `direction_changed`, `status_changed`, `reopened`, `note`) that the lint checks against the header. Implementing new work and fixing errors are both done by resolving tickets. Each ticket has a direction, decided when it is created:
+A discrepancy between a contract and the code, recorded the moment any skill or the statement check finds it, without asking. Identified as `T-<name>` (a name, see above). There is **one ticket per clause** for the whole life of the project: it is reopened, never duplicated. The one exception is the **flow ticket** (`kind: flow`, `T-off_contract`), which has no clause: it follows the `off_contract` register and is written by `outside`/the lint, not by `ticket new`. A ticket is written only with `contract-tools ticket`, which keeps a log of timestamped events (`opened`, `direction_changed`, `status_changed`, `reopened`, `note`) that the lint checks against the header. Implementing new work and fixing errors are both done by resolving tickets. Each ticket has a direction, decided when it is created:
 - **code**: the code must change to honour the contract.
 - **contract**: the contract itself must change.
 - **escalate**: a higher abstraction level must be re-examined first.
@@ -120,4 +124,4 @@ Changing the structure of the contract graph: building it from requirements when
 Changing the content of a few contracts for a specific task. Frequent and narrow.
 
 **Stable project**
-A project in which every contract passes the lint, every clause passes and no file is uncontracted.
+A project in which every contract passes the lint, every clause passes, `off_contract.md` is empty and no ticket is open or rerouted.

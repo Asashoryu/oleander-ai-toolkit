@@ -5,11 +5,11 @@ Skills and workflows for Claude Code. Terms are defined in [CONTEXT.md](CONTEXT.
 | Name | Type | Purpose |
 |---|---|---|
 | `contract-flow` | workflow | Keeps code and contracts in 1:1 parity. Run with `/contract-flow`. |
-| `contract-init` | skill | Creates, configures and updates the contract-flow workspace. |
+| `contract-init` | skill | Creates, configures and updates the contract-flow workspace (contracts, off-contract register, supporting docs, tickets, handoffs). |
 | `contract-reverse` | skill | Writes one detailed contract from listed sources (code, documents, contracts). |
 | `recontract` | skill | Builds the contract graph from requirements, adds parents above contracts written from code, or reorganises it. |
 | `contract-refine` | skill | Changes a few contracts for a task. |
-| `parity-check` | skill | Runs the verifications, finds discrepancies and uncontracted files, opens tickets. |
+| `parity-check` | skill | Runs the verifications, finds discrepancies and off-contract files, opens tickets and records the register. |
 | `contract-handoff` | skill | Records where a contract-flow session stopped, in the workspace, so it can resume. |
 | `mr-wolf` | skill | Resolves a ticket or implementation document. |
 | `compress` | skill | Compresses a source, or a part of it, into atoms of information with the same meaning in fewer words, automatically and completely, and lists the noise it discarded. Output: a JSON file. |
@@ -39,3 +39,13 @@ On Windows run `powershell -ExecutionPolicy Bypass -File ~\oleander-ai-toolkit\s
 The script also lists what it installed in a marked block of the matching `CLAUDE.md` (`~/.claude/CLAUDE.md`, or `<project>/CLAUDE.md`), so Claude knows the workflows exist. The rest of the file is left untouched.
 
 Update and uninstall need the same `--target` used to install. With links, don't move or delete the clone.
+
+## opencode
+
+opencode reads the skills from `~/.claude/skills` directly, so `setup.sh` is enough for them; the `/name` commands and the global instructions need one more step:
+
+```bash
+~/oleander-ai-toolkit/opencode/install.sh
+```
+
+It generates one command per skill and workflow in `~/.config/opencode/commands/` and updates `~/.config/opencode/AGENTS.md`. See [opencode/README.md](opencode/README.md) for options and the differences between the two agents.

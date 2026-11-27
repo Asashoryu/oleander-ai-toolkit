@@ -15,7 +15,7 @@ Read the workspace `README.md` (find it through the `Contract-flow workspace:` l
 
 ## Quotes
 
-When you say what a contract says, use `contract-tools quote <contract>#<clause>` and paste its output; never paraphrase it or write it from memory. Look contracts up with `contract-tools find` and `which-contracts` (exit code 3 and `UNCONTRACTED ZONE` mean no contract covers it: stop, see **No contract covers it** in the contract-flow workflow). Names are words, never codes.
+When you say what a contract says, use `contract-tools quote <contract>#<clause>` and paste its output; never paraphrase it or write it from memory. Look contracts up with `contract-tools find` and `which-contracts` (exit code 3 and `OFF CONTRACT` mean no contract covers it: record it, see **Off contract** in the contract-flow workflow). Names are words, never codes.
 
 ## 1. Understand the input
 
@@ -24,6 +24,7 @@ The input is one of:
 - one or more **tickets** with direction `contract`, `escalate` or status `rerouted`
 - an outdated contract found to disagree with code that is right
 - a contract that **fails the lint (`contract-tools lint`)**, or has a **gap** (something the enforced files do or expose that no clause covers), reported by a parity check
+- one or more entries of `off_contract.md` to re-contract (a decision, a requirement or an uncontracted file)
 
 Find the contracts involved and read them with the files they enforce. For an `escalate` ticket, start from the contracts it `implements` and keep climbing through every parent while the problem is really decided higher up.
 
@@ -43,6 +44,8 @@ Work from the highest affected contract downwards, through every parent branch. 
 - Edit the contracts following the contract format and its writing rules: update the View's text and diagrams (and its citations: every own clause and every parent clause enforced on it is cited in backticks as `contract#clause`, with 🟢 before a parent's clause and 🟡 before its own) (diagrams grow downwards: `TD`, at most 4 nodes side by side) so the contract still documents the files it enforces completely, in simple words; what is not text or a diagram is a clause, not View content. A contract that was off-template is rewritten into the template (fixed header, then Purpose, View, Clauses, Verification, Notes), proposing a name for every clause and getting it confirmed. Never rename a surviving clause without updating every reference to it.
 - **Structured parts go through `contract-tools`, never by hand**: `clause add|enforced-on|rename|remove`, `edge`, `files`, `root`, `contract new|rename`. You write only the prose (Purpose, View, Notes), citing only the contract's own clauses and those of the contracts it directly implements (never a child's, a sibling's or an unrelated contract's); the lint adds the links to clauses (to the Clauses section) and to the terms of Notes (to the Notes section), so write a clause or a term plainly, spelled as it is defined, and never write those links by hand. If you remove the last term of Notes, fix the links that still point to it (the lint lists them). A clause added for a gap is created with `clause add ... --ticket <name>`, which makes a stub verification that fails and opens its ticket at once. Write the real verification into the stub afterwards.
 - Keep the `covered-by` rows of the parents of any clause you changed correct (`clause add` on the parent, or `clause remove` and add), and the `Enforced on` of every clause of a contract that enforces contracts (`clause add --on`, `clause enforced-on`). When you add or change a clause of a parent, the View of every contract it is enforced on cites it afterwards: the lint lists those that do not. When you add a clause to a contract, its own View cites it too.
+- When the change encodes an entry of `off_contract.md` (a `decision`, `requirement` or `uncontracted` file), remove it with `contract-tools outside remove <name>` once the contract covers it. The register is the batch to re-contract; `T-off_contract` closes when it is empty.
+- If a supporting document under `docs/` describes what you changed, update it; if the change replaces it, set `status: superseded`. A document is evidence, never the contract itself.
 - Run `contract-tools lint` (see **Lint** in the README); it rewrites the links blocks and `INDEX.md`. Do not finish while a contract you touched fails it. Add each contract you changed to the scope: `contract-tools scope add <id>`. A contract written in an older format (`realizes`, nested folders) fails the lint: bring it to the current template, and flag a move out of a subfolder to the user.
 - Show the clauses you change as quotes (`contract-tools quote`) before and after the change.
 - For each input ticket, use `contract-tools ticket log` to say what changed. If the contract change removes the discrepancy, `ticket status <id> resolved`; if the clause is now right and the code must follow, `ticket reopen` then `ticket direction <id> code`. `ticket sweep` closes tickets whose clause no longer exists.

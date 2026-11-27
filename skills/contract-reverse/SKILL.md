@@ -1,6 +1,6 @@
 ---
 name: contract-reverse
-description: Write one detailed contract from sources you list (code files, existing documents, other contracts). Reads every source, then produces a readable, complete contract in the fixed template, told in plain language and shown with diagrams, with a verification for every clause. Repeat it for each part of a repository, then group the results with recontract. Use to contract existing code, an uncontracted zone, or documentation that should become a contract.
+description: Write one detailed contract from sources you list (code files, existing documents, other contracts). Reads every source, then produces a readable, complete contract in the fixed template, told in plain language and shown with diagrams, with a verification for every clause. Repeat it for each part of a repository, then group the results with recontract. Use to contract existing code, an off-contract file, or documentation that should become a contract.
 ---
 
 # Contract reverse
@@ -13,11 +13,11 @@ While the flow is active, your replies and reports use the format of `contract-f
 
 Read the workspace `README.md` (find it through the `Contract-flow workspace:` line in `CLAUDE.md`/`AGENTS.md`). Its **Names**, **Contract graph**, **Contract format** (with **Verification** and **Lint**) sections are binding. If there is no workspace, say so and stop.
 
-The input is a list of sources given by the invoker or the user: code files or folders, documents (existing documentation can be copied or adapted as the base), or other contracts. If the list is empty, ask for it. If it has parts that are understood and changed independently, propose how to split it into several and run once per part; many homogeneous pieces stay in one contract (see **Large contracts** in the README).
+The input is a list of sources given by the invoker or the user: code files or folders, documents (supporting documentation in `<workspace>/docs/` is the base), or other contracts. If the list is empty, ask for it. If it has parts that are understood and changed independently, propose how to split it into several and run once per part; many homogeneous pieces stay in one contract (see **Large contracts** in the README).
 
 ## Quotes
 
-When you say what a contract says, use `contract-tools quote <contract>#<clause>` and paste its output; never paraphrase it or write it from memory. Look contracts up with `contract-tools find` and `which-contracts` (exit code 3 and `UNCONTRACTED ZONE` mean no contract covers it: stop, see **No contract covers it** in the contract-flow workflow). Names are words, never codes.
+When you say what a contract says, use `contract-tools quote <contract>#<clause>` and paste its output; never paraphrase it or write it from memory. Look contracts up with `contract-tools find` and `which-contracts` (exit code 3 and `OFF CONTRACT` mean no contract covers it: record it, see **Off contract** in the contract-flow workflow). Names are words, never codes.
 
 ## 1. Read every source
 
@@ -28,7 +28,7 @@ Read each one. For code, note:
 - inputs, outputs, error cases, side effects, configuration
 - rules it enforces (validations, limits, formats, invariants)
 
-For documents, note the requirements and decisions they state, and check them against the code they describe. Also read contracts that already enforce the same files, and the existing documentation listed in the configuration.
+For documents, note the requirements and decisions they state, and check them against the code they describe. Also read contracts that already enforce the same files, and the supporting documents in `<workspace>/docs/` whose `supports` includes the part. A document is evidence: a decision it states goes into a clause, or into `off_contract.md` if it is outside.
 
 Do not summarise early. A source you skimmed is a source you will under-document.
 
@@ -52,6 +52,7 @@ Following the contract format (fixed header with `implements` and `enforces`, th
 - **Clauses**: one named clause (at most 3 words, in the language of the project) for every rule the sources actually enforce and every guarantee a caller relies on.
 - **Verification**: one row per clause, with its type, what it proves and its file.
 - **Notes**: only if a term, function or name is used and not explained.
+- Link, in the View or Notes, the supporting documents the contract rests on (`../docs/<doc>.md`, wherever it sits under `docs/`); the clause remains self-sufficient, the document is context.
 - If it implements existing parents, add this contract to the `enforces` of each of them, and cover any of their clauses it satisfies (`covered-by`), so both sides of the edge are written.
 
 Where the code looks wrong (a likely bug, dead code, an inconsistency), write what it does, then open a ticket for it at once (`contract-tools ticket new`), so it cannot be forgotten, and list the tickets for the user at the end. Never silently "fix" the contract to describe what it should do.
@@ -63,6 +64,8 @@ For each clause, create its file in the tests folder (`<contract id>/<clause nam
 - `ai-check` only when no script can decide: a check file with what to look at, numbered criteria and when it fails.
 
 Run every script once. Report the ones that fail: either the script is wrong (fix it) or the code breaks its own clause (list it as a likely bug).
+
+If the part was recorded in `off_contract.md` (an `uncontracted` entry, or a decision or requirement this contract now covers), remove the entry with `contract-tools outside remove <name>`; the register and `T-off_contract` follow.
 
 Then run `contract-tools lint` (see **Lint** in the README). Do not hand over while it reports a problem other than an orphan. Add the contract to the scope: `contract-tools scope add <id>`.
 

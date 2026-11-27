@@ -224,7 +224,7 @@
   // fill the bubble with an event of a session
   function say(e, text, typed) {
     const c = ownerOf(e.file);
-    bmeta.innerHTML = e.kind === "think" && !e.text ? "" : `<span>${e.side ? "subagente" : "claude"} ${esc(e.session)}</span>${c ? `<button data-go="${esc(c)}">${esc(c)}</button>` : ""}`;
+    bmeta.innerHTML = e.kind === "think" && !e.text ? "" : `<span>${e.side ? "subagente" : esc(e.agent || "claude")} ${esc(e.title || e.session)}</span>${c ? `<button data-go="${esc(c)}">${esc(c)}</button>` : ""}`;
     bubble.classList.remove("wide");
     bubble.classList.toggle("bad", e.kind === "error" || e.kind === "confused");
     cur = { text, full: e.full || text, of: e };
@@ -278,8 +278,9 @@
   function agentSay(e) {
     if (!aiOn) return;
     const key = e.session + (e.side ? "/sub" : "");
-    const s = sessions[key] = sessions[key] || { session: e.session, open: false, ask: null, pending: new Map(), at: 0 };
+    const s = sessions[key] = sessions[key] || { session: e.session, title: e.title, open: false, ask: null, pending: new Map(), at: 0 };
     s.at = Date.now(); curKey = key; curSession = e.session;
+    if (e.title) s.title = e.title;
     const done = () => { if (e.id) { s.pending.delete(e.id); if (s.ask && s.ask.id === e.id) s.ask = null; } };
     if (e.kind === "end") { s.open = false; s.ask = null; s.pending.clear(); if (e.side) delete sessions[key]; return rest(); }
     if (e.kind === "result") { done(); return rest(); }
@@ -326,7 +327,8 @@
   });
   function drawLog() {  // every message of the session, short; a click opens one in full
     const h = history[curSession] || [];
-    blog.innerHTML = `<div class="bh">sessione ${esc(curSession || "-")} · ${h.length} messaggi</div>` + (h.length ? h.map(x =>
+    const title = (sessions[curKey] && sessions[curKey].title) || curSession || "-";
+    blog.innerHTML = `<div class="bh">sessione ${esc(title)} · ${h.length} messaggi</div>` + (h.length ? h.map(x =>
       `<div class="hi ${x.kind}"><span class="ht">${esc(x.time)}</span><span class="hs">${esc(x.text)}</span><span class="hf">${esc(x.full)}</span></div>`).join("") : "<div class=hi>nessun messaggio</div>");
     blog.scrollTop = blog.scrollHeight;
   }

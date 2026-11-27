@@ -13,7 +13,9 @@ import argparse
 import hashlib
 import json
 import mimetypes
+import os
 import re
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -131,6 +133,10 @@ FAIL = re.compile(r"[1-9]\d* (failed|problems?|errors?)\b|\bFAILED\b|Traceback")
 AGENT_SAY = 140  # characters of an agent message shown on the page
 # confused: this many failed actions in a row, or one file edited this many times within the window with no test passing
 CONFUSED_FAILS, CONFUSED_EDITS, CONFUSED_WINDOW = 2, 4, 120
+# opencode stores its sessions in one SQLite database, read only; the last events of the latest project session are shown
+OPENCODE_DATA = Path(os.environ.get("XDG_DATA_HOME", str(Path.home() / ".local/share"))) / "opencode"
+OPENCODE_DB = OPENCODE_DATA / "opencode.db"
+OPENCODE_HISTORY = 80
 
 
 def short(text, n=AGENT_SAY):
@@ -170,6 +176,194 @@ def tool_line(name, inp, root):
     if name == "Skill":
         return short("skill " + str(inp.get("skill", ""))), rel
     return name, rel
+
+
+def oc_tool_line(name, inp, root):
+    """One short line for an opencode tool call, plus the project file it touches."""
+    f = inp.get("filePath") or inp.get("path") or ""
+    rel = ""
+    if f:
+        try:
+            rel = str(Path(f).resolve().relative_to(root))
+        except ValueError:
+            rel = f
+    if name == "bash":
+        return short(inp.get("description") or inp.get("command", "")), rel
+    if name in ("read", "write", "edit", "multiedit", "notebookedit"):
+        verb = {"read": "legge", "write": "scrive"}.get(name, "modifica")
+        return f"{verb} {rel}", rel
+    if name in ("grep", "glob"):
+        return short(f"cerca {inp.get('pattern', '')}"), rel
+    if name in ("task", "agent"):
+        return short("subagente: " + (inp.get("description") or "")), rel
+    if name == "todowrite":
+        todos = inp.get("todos") or []
+        done = sum(1 for t in todos if t.get("status") == "completed")
+        now = next((t.get("activeForm") or t.get("content") for t in todos if t.get("status") == "in_progress"), "")
+        return short(f"todo {done}/{len(todos)} {now}"), rel
+    if name == "webfetch":
+        return short("legge " + str(inp.get("url", ""))), rel
+    if name == "websearch":
+        return short("cerca " + str(inp.get("query", ""))), rel
+    if name == "skill":
+        return short("skill " + str(inp.get("name") or inp.get("skill") or "")), rel
+    if name == "question":
+        questions = inp.get("questions") or []
+        return short(" · ".join(q.get("question", "") for q in questions)), rel
+    return name, rel
+
+
+class OpenCode:
+    """Follows the opencode sessions of the project (~/.local/share/opencode/opencode.db), read only.
+    Reads message parts: user/assistant text, reasoning, tool calls and their results. The first poll shows
+    the last events of the latest project session, then it follows the database live."""
+
+    def __init__(self, root, live):
+        self.root, self.live = Path(root).resolve(), live
+        self.seen = set()  # (session, part, kind) already emitted
+        self.cursor = {}  # session -> max part time_updated already read
+        self.loaded = set()  # sessions whose recent history was shown
+
+    def connect(self):
+        if not OPENCODE_DB.exists():
+            return None
+        try:
+            con = sqlite3.connect(f"file:{OPENCODE_DB}?mode=ro", uri=True, timeout=1)
+            con.row_factory = sqlite3.Row
+            con.execute("pragma busy_timeout=1000")
+            return con
+        except sqlite3.Error:
+            return None
+
+    def sessions(self, con):
+        rows = con.execute("select id, parent_id, directory, time_updated, title from session where directory is not null").fetchall()
+        mine = [r for r in rows if r["directory"] and Path(r["directory"]).resolve() == self.root]
+        if not mine:
+            return {}
+        roots = [r for r in mine if not r["parent_id"]]
+        latest = max(roots or mine, key=lambda r: r["time_updated"] or 0)
+        ids = {latest["id"]}
+        changed = True
+        while changed:
+            changed = False
+            for r in mine:
+                if r["parent_id"] in ids and r["id"] not in ids:
+                    ids.add(r["id"])
+                    changed = True
+        return {sid: (sid != latest["id"], next((r["title"] or "" for r in mine if r["id"] == sid), "")) for sid in ids}
+
+    def rows(self, con, sid, after=None, limit=None):
+        q = ("select p.id, p.message_id, p.time_created, p.time_updated, p.data, m.data as mdata "
+             "from part p join message m on m.id = p.message_id where p.session_id = ?")
+        if after is not None:
+            return con.execute(q + " and p.time_updated > ? order by p.time_updated", (sid, after)).fetchall()
+        if limit:
+            return con.execute(f"select * from ({q} order by p.time_updated desc limit ?) order by time_updated",
+                               (sid, limit)).fetchall()
+        return con.execute(q + " order by p.time_updated", (sid,)).fetchall()
+
+    def poll(self):
+        con = self.connect()
+        if con is None:
+            return []
+        try:
+            out = []
+            for sid, (side, title) in self.sessions(con).items():
+                out += self.session(con, sid, side, title)
+            return out
+        finally:
+            con.close()
+
+    def session(self, con, sid, side, title):
+        out = []
+        if sid not in self.loaded:
+            self.loaded.add(sid)
+            rows = self.rows(con, sid, limit=OPENCODE_HISTORY)
+            prompt = con.execute(
+                "select p.id, p.message_id, p.time_created, p.time_updated, p.data, m.data as mdata "
+                "from part p join message m on m.id = p.message_id "
+                "where p.session_id = ? and json_extract(m.data, '$.role') = 'user' "
+                "and json_extract(p.data, '$.type') = 'text' order by p.time_created desc limit 1", (sid,)).fetchone()
+            if prompt is not None and prompt["id"] not in {r["id"] for r in rows}:
+                rows = [prompt] + rows
+            self.cursor[sid] = max([r["time_updated"] or 0 for r in rows] or [0])
+        else:
+            rows = self.rows(con, sid, after=self.cursor.get(sid, 0))
+            if rows:
+                self.cursor[sid] = max(r["time_updated"] or 0 for r in rows)
+        for row in rows:
+            out += self.part(sid, side, title, row)
+        return out
+
+    @staticmethod
+    def stamp(ms):
+        try:
+            return time.strftime("%H:%M:%S", time.localtime((ms or 0) / 1000))
+        except (ValueError, OSError):
+            return time.strftime("%H:%M:%S")
+
+    def part(self, sid, side, title, row):
+        try:
+            d = json.loads(row["data"])
+            md = json.loads(row["mdata"] or "{}")
+        except (ValueError, TypeError):
+            return []
+        role, finish = md.get("role"), (md.get("finish") or "").lower()
+        done = bool((md.get("time") or {}).get("completed"))
+        kind = d.get("type")
+        base = {"session": sid[:8], "side": side, "title": title, "time": self.stamp(row["time_created"]),
+                "ts": time.time(), "agent": "opencode"}
+        out = []
+
+        def emit(ekind, key, **kw):
+            marker = (sid, row["id"], key)
+            if marker in self.seen:
+                return
+            self.seen.add(marker)
+            out.append({**base, "kind": ekind, **kw})
+
+        if kind == "text":
+            text = (d.get("text") or "").strip()
+            if role == "user" and text:
+                emit("prompt", "prompt", text=short(text), full=full(text))
+            elif role == "assistant" and done and text:
+                emit("say", "say", text=short(text), full=full(text))
+        elif kind == "reasoning" and role == "assistant" and done:
+            text = (d.get("text") or "").strip()
+            if text:
+                emit("think", "think", text=short(text), full=full(text))
+        elif kind == "tool":
+            st = d.get("state") or {}
+            status, inp = st.get("status"), st.get("input") or {}
+            name = d.get("tool", "")
+            ident = d.get("callID") or row["id"]
+            if name == "question":
+                if status in ("running", "completed", "error"):
+                    asked = " · ".join(q.get("question", "") for q in inp.get("questions") or [])
+                    emit("ask", "ask", id=ident, text=short(asked), full=full(asked))
+                if status in ("completed", "error"):
+                    emit("result", "result", id=ident)
+                return out
+            line, f = oc_tool_line(name, inp, self.root)
+            test = name == "bash" and bool(TEST.search(inp.get("command", "")))
+            if status in ("running", "completed", "error"):
+                emit("tool", "tool", id=ident, tool=name, text=line, file=f, test=test,
+                     full=full(inp.get("command") or inp.get("prompt") or line))
+            if status in ("completed", "error"):
+                output = st.get("output") or (st.get("metadata") or {}).get("output") or ""
+                if status == "error" or (test and FAIL.search(output or "")):
+                    emit("error", status, id=ident, text=short(output, 100), test=test, full=full(output))
+                elif test:
+                    lines = (output or "").strip().splitlines()
+                    emit("pass", status, id=ident, text=short(lines[-1] if lines else "ok", 100), full=full(output))
+                else:
+                    emit("result", status, id=ident)
+        if done and finish in ("stop", "end_turn"):
+            marker = (sid, row["message_id"], "turn-end")
+            if marker not in self.seen:
+                self.seen.add(marker)
+                out.append({**base, "kind": "end"})
+        return out
 
 
 class Agents:
@@ -215,7 +409,7 @@ class Agents:
                 elif kind == "user" and t == "tool_result":
                     out.append(self.result(b, who))
         for e in out:
-            e.update(session=session[:8], side=side, time=time.strftime("%H:%M:%S"), ts=time.time())
+            e.update(session=session[:8], side=side, time=time.strftime("%H:%M:%S"), ts=time.time(), agent="claude")
         return out
 
     @staticmethod
@@ -259,6 +453,7 @@ class Agents:
         return {"kind": "pass", "id": ident, "text": short(lines[-1] if lines else "ok", 100), "full": full(c)}
 
     def watch(self):
+        oc = OpenCode(self.root, self.live) if OPENCODE_DB.exists() else None
         while True:
             new = []
             for f in self.dir.rglob("*.jsonl") if self.dir.is_dir() else []:
@@ -290,6 +485,11 @@ class Agents:
                         new += self.events(json.loads(line), session)
                     except (ValueError, AttributeError):
                         pass
+            if oc is not None:
+                try:
+                    new += oc.poll()
+                except (sqlite3.Error, ValueError, OSError):
+                    pass
             if new:
                 with self.live.cond:
                     self.live.agent += new
@@ -315,9 +515,8 @@ def handler(live):
                 self.send_header("Content-Type", "text/event-stream")
                 self.send_header("Cache-Control", "no-cache")
                 self.end_headers()
-                seen, sent = live.version, len(live.agent)
-                if live.agent and time.time() - live.agent[-1]["ts"] < 90:
-                    sent -= 1  # a page that connects while an agent works sees it at once
+                # a new page gets the recent events (including the history opencode loaded), then the live ones
+                seen, sent = live.version, max(0, len(live.agent) - 120)
                 try:
                     self.wfile.write(f'event: hello\ndata: {{"boot": "{BOOT}"}}\n\n'.encode())
                     self.wfile.flush()
@@ -356,7 +555,10 @@ def serve(a):
         live.pack = character(a.agents)
         ag = Agents(root, live)
         threading.Thread(target=ag.watch, daemon=True).start()
-        print(f"following Claude Code sessions in {ag.dir} (experimental)", flush=True)
+        where = str(ag.dir)
+        if OPENCODE_DB.exists():
+            where += f" and opencode in {OPENCODE_DB}"
+        print(f"following agent sessions in {where} (experimental)", flush=True)
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), handler(live))
     srv.daemon_threads = True
     url = f"http://127.0.0.1:{a.port}/"
@@ -378,7 +580,7 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--open", action="store_true")
     ap.add_argument("--agents", nargs="?", const="lupin", choices=characters(), metavar="CHARACTER",
-                    help="experimental: follow the Claude Code sessions of the project; CHARACTER is one of "
+                    help="experimental: follow the Claude Code and opencode sessions of the project; CHARACTER is one of "
                          + ", ".join(characters()) + " (default lupin)")
     a = ap.parse_args()
     if a.cmd == "serve":

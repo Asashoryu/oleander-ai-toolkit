@@ -21,16 +21,15 @@ Find the workspace through the `Contract-flow workspace:` line in `CLAUDE.md`/`A
 
 Quote a clause only with `contract-tools quote`. After the file is written, run `contract-tools flow stop`.
 
-Run `contract-tools handoff --stopped-at "<step and number>" --why "<user stopped | project stable | blocked>" --decisions "<...>" --next "<...>" --skills "<...>"` from the project root. The tool writes `<workspace>/handoff/<YYYY-MM-DD-HHMM>.md` (never overwriting an earlier one: the most recent file is the one read on resume) and fills Scope from `scope.txt` and Tickets from the ticket files itself. You supply only the stopped-at, decisions, next and skills texts. The sections it writes, in order:
-
-Sections, in this order:
+Run `contract-tools handoff --stopped-at "<step and number>" --why "<user stopped | project stable | blocked>" --decisions "<...>" --next "<...>" --skills "<...>"` from the project root. The tool writes `<workspace>/handoff/<YYYY-MM-DD-HHMM>.md` (never overwriting an earlier one: the most recent file is the one read on resume) and fills Scope from `scope.txt`, Off contract from `off_contract.md` and Tickets from the ticket files itself. You supply only the stopped-at, decisions, next and skills texts. The sections it writes, in order:
 
 1. **Stopped at**: the flow step reached (name and number), and why it stopped (user stopped, project stable, blocked).
 2. **Scope**: contracts changed and files touched in the session, as paths. This is the scope of the next parity check.
-3. **Tickets**: open tickets by direction (`code`, `contract`, `escalate`) and any `rerouted`, each as its path. Do not copy their content.
-4. **Decisions**: choices the user made that the contracts and tickets do not record, such as the Mr. Wolf mode or sequential vs parallel.
-5. **Next**: what `/contract-flow` should offer first on resume. If the user passed arguments, tailor this to them.
-6. **Suggested skills**: which skills the next session should invoke with the Skill tool.
+3. **Off contract**: each entry of the register (name, kind, decision, risk), so the next session knows what is waiting to be re-contracted.
+4. **Tickets**: open tickets by direction (`code`, `contract`, `escalate`) and any `rerouted`, each as its path. Do not copy their content.
+5. **Decisions**: choices the user made that the contracts and tickets do not record, such as the Mr. Wolf mode or sequential vs parallel.
+6. **Next**: what `/contract-flow` should offer first on resume. If the user passed arguments, tailor this to them.
+7. **Suggested skills**: which skills the next session should invoke with the Skill tool.
 
 ## Rules
 

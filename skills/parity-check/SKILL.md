@@ -1,6 +1,6 @@
 ---
 name: parity-check
-description: Verify contracts against the files they enforce: run the lint and the ticket sweep, run each clause's verification, find every uncontracted file and every gap in a contract, and open a ticket for every discrepancy. Use after contracts or code change, or to check whether a project is stable.
+description: Verify contracts against the files they enforce: run the lint and the ticket sweep, run each clause's verification, find every off-contract file and decision and every gap in a contract, and open a ticket for every discrepancy. Use after contracts or code change, or to check whether a project is stable.
 ---
 
 # Parity check
@@ -15,7 +15,7 @@ Read the workspace `README.md` (find it through the `Contract-flow workspace:` l
 
 ## Quotes
 
-When you say what a contract says, use `contract-tools quote <contract>#<clause>` and paste its output; never paraphrase it or write it from memory. Look contracts up with `contract-tools find` and `which-contracts` (exit code 3 and `UNCONTRACTED ZONE` mean no contract covers it: stop, see **No contract covers it** in the contract-flow workflow). Names are words, never codes.
+When you say what a contract says, use `contract-tools quote <contract>#<clause>` and paste its output; never paraphrase it or write it from memory. Look contracts up with `contract-tools find` and `which-contracts` (exit code 3 and `OFF CONTRACT` mean no contract covers it: record it, see **Off contract** in the contract-flow workflow). Names are words, never codes.
 
 ## 1. Decide the scope
 
@@ -31,11 +31,13 @@ Extend it with every descendant of those contracts (through `enforces`) and ever
 Run these from the project root with the configured script runner. The tool does the counting; you do not repeat it by hand.
 
 1. `contract-tools ticket sweep`: tickets whose clause or contract no longer exists become `obsolete`, `open` code tickets whose verification now passes become `resolved`, and `resolved` tickets whose verification fails again are reopened. Report what it changed.
-2. `contract-tools lint`. Every contract it reports with `FAIL` is **off-template**: do not check it further, and do not open tickets for it. It goes to `contract-refine` (report 2 below). Continue with the contracts that pass.
+2. `contract-tools lint`. Every contract it reports with `FAIL` is **off-template**: do not check it further, and do not open tickets for it. It goes to `contract-refine` (report 2 below). Continue with the contracts that pass. A document under `docs/` it reports (front matter, `supports`, link or quote) is fixed in the document, not by a ticket.
 
 ## 3. Coverage (mechanical)
 
-The lint already printed it: every `ZONE` line is a file of the contracted domain that no leaf contract enforces, an **uncontracted zone**. A `FAIL` for an enforced path that does not exist is a discrepancy. Report the counts the tool printed; do not compare lists by judgement.
+The lint already printed it: every `OFF CONTRACT` line is a file of the contracted domain that no leaf contract enforces and that is not in `off_contract.md`. A `FAIL` for an enforced path that does not exist is a discrepancy. Report the counts the tool printed; do not compare lists by judgement.
+
+For each `OFF CONTRACT` file that is not recorded, run `contract-tools outside add <name> --kind uncontracted --decision "<what is outside>" --risk "<why it drifts>" --scope <path>`: that records it and opens or updates `T-off_contract`, so nothing is lost. Offer `contract-reverse` to contract it; when it is contracted, remove the entry.
 
 ## 4. Verify each clause
 
@@ -66,13 +68,14 @@ For each conforming contract in scope:
 
 **Every discrepancy becomes a ticket now, without asking.** For each clause that failed or was judged failing, run `contract-tools ticket new <name> <contract> <clause> --direction <d> --reason "<why>"` with `--problem`, `--conflict`, `--verification` and `--proposal` filled in plain words (the conflicting contract text as a quote, and the enforced file with path and line, the verification run and its output). The name follows the **Names** rules. If the clause already has a ticket, the tool reopens it or says it is open: never a second one. The direction is `code` (the files must change), `contract` or `escalate` (decided higher in the graph). The user may change a direction afterwards (`ticket direction`) or close a ticket as `obsolete` with a reason (`ticket status`), but a discrepancy is never left without a ticket. If the invoker asked for a report only, say so in the report and open nothing.
 
-A gap (something the files do that no clause covers) has no clause to hang a ticket on: send it to `contract-refine`, which adds the clause with `clause add --ticket`, creating a failing stub and its ticket together.
+A gap (something the files do that no clause covers) has no clause to hang a ticket on: send it to `contract-refine`, which adds the clause with `clause add --ticket`, creating a failing stub and its ticket together. A file no leaf enforces is not a clause ticket either: it is an `off_contract` entry of kind `uncontracted`, and `T-off_contract` keeps it visible.
 
 Report:
 
 1. **Tickets** opened or reopened, and those the sweep changed.
 2. **For `contract-refine`**: off-template contracts (the lint output), gaps, missing notes, and, for each large contract the lint noted, whether to split it or keep it whole.
-3. **Uncontracted zones**, each with the contract that should cover it (existing or new).
-4. A one-line summary from the tool: contracts conforming / total, files covered / total, clauses passed / failed / judged.
+3. **Off contract**, each entry with the contract that should cover it (existing or new); say whether it was already recorded or was added by this check.
+4. **Docs**: the documents the lint reported, and the index it regenerated.
+5. A one-line summary from the tool: contracts conforming / total, files covered / total, off-contract entries, docs, clauses passed / failed / judged.
 
-The project is **stable** only if a full check finds every contract conforming, no `FAIL`, no gap, no uncontracted zone, every judged clause holding, and `contract-tools summary` shows no `open` or `rerouted` ticket.
+The project is **stable** only if a full check finds every contract conforming, no `FAIL`, no gap, `off_contract.md` empty, every judged clause holding, and `contract-tools summary` shows no `open` or `rerouted` ticket.

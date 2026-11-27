@@ -26,20 +26,22 @@ Explore the project first (folder structure, languages, build and test tools, ex
 3. **Script runner.** How verification scripts are run, matching what the project already uses (e.g. `bash`, `pwsh`, `python`, `node`, `npm test --`). `contract-tools.py` is a Python script (`python3 -I`), so Python 3 is needed for it whatever the runner.
    **Extra verification types** and **hooks** (CI, pre-commit) where verifications should also run: ask, suggesting none if the project has neither.
 4. **Contracted domain.** Which paths are governed by contracts, and which are excluded (generated code, vendored libraries, build output…).
-5. **Existing documentation.** List what you found (specs, ADRs, PRDs, issue folders…) and ask what each contains and whether it should later be absorbed into contracts or left alone. Never move or delete it here.
+5. **Existing documentation.** List what you found (specs, ADRs, PRDs, issue folders…) and ask what each contains and which kind it is (`report`, `research`, `use-case`, `reference`). Supporting documentation lives in `<workspace>/docs/`: propose to **move** each document there and ask before moving. A subfolder is optional; use one only when the user wants it, and never create an empty set of folders. Never delete. If a document must stay outside, record it in the **Existing documentation** setting with the reason; everything else goes inside `docs/`.
 
 ## 3. Create the workspace
 
 ```
 <workspace>/
-├── README.md      from templates/README.md, Configuration filled in
-├── contracts/     one folder, no subfolders
+├── README.md        from templates/README.md, Configuration filled in
+├── off_contract.md  from templates/off_contract.md, the register of what is outside the contracts
+├── docs/            supporting documentation, with README.md from templates/docs/README.md
+├── contracts/       one folder, no subfolders
 ├── tickets/
 └── handoff/
-<tests folder>/    created if missing, with contract-tools.py copied from templates/
+<tests folder>/      created if missing, with contract-tools.py copied from templates/
 ```
 
-Copy `templates/contract-tools.py` into the tests folder. Fill the **Configuration** table exactly as the tool reads it: paths in backticks (folders end in `/`), the script runner as one command in backticks, `none` where nothing applies. Then run `python3 -I <tests folder>/contract-tools.py lint` from the project root to check the setup.
+Copy `templates/contract-tools.py` into the tests folder, `templates/off_contract.md` into the workspace, and `templates/docs/README.md` into `<workspace>/docs/`. Move the existing documents the user confirmed into `docs/` (flat, or in a subfolder the user chooses), each with its front matter; do not create subfolders that no document uses. Fill the **Configuration** table exactly as the tool reads it: paths in backticks (folders end in `/`), the script runner as one command in backticks, `none` where nothing applies. Then run `python3 -I <tests folder>/contract-tools.py lint` from the project root to check the setup.
 
 Add `Contract-flow workspace: <workspace>` to the project's `CLAUDE.md` (create it if missing; also `AGENTS.md` if the project has one) so new sessions find it.
 
@@ -53,7 +55,7 @@ Brings a workspace made with an older toolkit to the current one. It never rewri
 
 1. Read the **Configuration** table of the workspace `README.md`, and find the tests folder from it.
 2. **Tool.** Copy `templates/contract-tools.py` over the tests folder's `contract-tools.py`. If the tests folder has the old `contract-lint.py`, tell the user and delete it once the new tool is in place.
-3. **README.** Replace everything above and below the **Configuration** section with the current `templates/README.md`, keeping the values already in the table. Rewrite those values in the form the tool reads (paths in backticks, folders ending in `/`, the script runner as one command in backticks, `none` where nothing applies). For a setting the old table does not have, or whose value cannot be read (**Contracted domain**, **Script runner**), propose a value from the project and ask the user to confirm it, as in step 2 of the setup questions.
+3. **README, register and docs.** Replace everything above and below the **Configuration** section with the current `templates/README.md`, keeping the values already in the table. Rewrite those values in the form the tool reads (paths in backticks, folders ending in `/`, the script runner as one command in backticks, `none` where nothing applies). For a setting the old table does not have, or whose value cannot be read (**Contracted domain**, **Script runner**), propose a value from the project and ask the user to confirm it, as in step 2 of the setup questions. If the workspace has no `off_contract.md`, copy `templates/off_contract.md` into it; if it has one, keep it. If it has no `docs/`, create it and copy `templates/docs/README.md` into it; if it exists, keep it. List any supporting documents still outside `docs/` and propose moving them in, with confirmation; record the exceptions in **Existing documentation**. Existing documents already in `docs/` need the front matter (`title`, `kind`, `supports`, `date`, `status`): the lint lists the ones that lack it.
 4. **Project files.** Check that `CLAUDE.md` (and `AGENTS.md` if it exists) still has the `Contract-flow workspace:` line.
-5. **Check.** Run `python3 -I <tests folder>/contract-tools.py lint` from the project root and show the result. A contract or ticket in an older format will fail it: that is expected. The usual causes are a View with a table, a tree or a snippet, a horizontal diagram, a contract that enforces contracts without its `Enforced on` column, and a View that does not cite its clauses. Do not fix them here; list them and say that `/contract-flow` will route them to `contract-refine`, and the parity check will open the tickets.
+5. **Check.** Run `python3 -I <tests folder>/contract-tools.py lint` from the project root and show the result. A contract or ticket in an older format will fail it: that is expected. The usual causes are a View with a table, a tree or a snippet, a horizontal diagram, a contract that enforces contracts without its `Enforced on` column, a View that does not cite its clauses, and a supporting document without valid front matter or with a `supports` that names a missing contract. Do not fix them here; list them and say that `/contract-flow` will route them to `contract-refine`, and the parity check will open the tickets.
 6. **Hand over.** List what was replaced, what was kept, and the number of problems the lint found.

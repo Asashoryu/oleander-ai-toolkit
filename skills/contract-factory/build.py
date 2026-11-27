@@ -7,24 +7,34 @@
 Without --data it runs `contract-tools export` (the copy shipped with contract-init) in the project root.
 `serve` listens on 127.0.0.1 only. It watches the workspace (contracts, tickets, flow.json, scope.txt) once a second,
 runs the export again when a file changes, and pushes the new data to every open page (Server-Sent Events).
-It reads the workspace and never writes to it. Standard library only.
+It reads the workspace and never writes to it. `--control` adds a bar that sends messages and keys to an agent
+running in herdr (control.py, herdr.py). Standard library only.
 """
 import argparse
+import datetime
 import hashlib
 import json
 import mimetypes
 import os
 import re
+import secrets
 import sqlite3
 import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.append(str(HERE))  # -I leaves the script's folder out; last, so it shadows nothing
+import claude_sessions  # noqa: E402
+import control  # noqa: E402
+from herdr import AdapterError, Herdr  # noqa: E402
+
+ADAPTERS = {"herdr": Herdr}  # terminals the control bar can drive
 BOOT = str(time.time_ns())  # changes at every server start: an open page reloads when it sees a new one
 TOOLS = HERE.parent / "contract-init" / "templates" / "contract-tools.py"
 
@@ -59,15 +69,21 @@ def character(name):
     return {"name": name, "states": pack["states"], "icon": pack["icon"], "files": files, "dir": folder}
 
 
-def page(data, live=False, agents=False, pack=None):
+def page(data, live=False, agents=False, pack=None, nonce=None):
+    """nonce: set when the control bar is on."""
     js = ("window.CF_LIVE = true;" if live else "") + ("window.CF_AGENTS = true;" if agents else "")
+    if nonce:
+        js += "window.CF_CONTROL = true;"
     if pack:
         js += "window.CF_CHAR = " + json.dumps({k: pack[k] for k in ("name", "states", "icon")}).replace("</", "<\\/") + ";"
     text = (HERE / "template.html").read_text(encoding="utf-8")
+    if nonce:  # only the scripts of the template get it, before any content goes in
+        text = text.replace("<script>", f'<script nonce="{nonce}">')
     for mark, part in (("/*STYLE*/", (HERE / "style.css").read_text(encoding="utf-8")),
                        ("/*SCRIPT*/", (HERE / "renderer.js").read_text(encoding="utf-8")),
                        ("/*GRAPH*/", (HERE / "graph.js").read_text(encoding="utf-8")),
                        ("/*LIVEJS*/", (HERE / "live.js").read_text(encoding="utf-8")),
+                       ("/*CONTROLJS*/", (HERE / "control.js").read_text(encoding="utf-8") if nonce else ""),
                        ("/*LIVE*/", js),
                        ("/*DATA*/", data.replace("</", "<\\/"))):
         text = text.replace(mark, part, 1)
@@ -101,7 +117,9 @@ class Live:
         self.version, self.cond = 0, threading.Condition()
         self.agent = []  # agent events, append only
         self.agents = False
+        self.follower = None  # the Agents reading the transcripts, when --agents is on
         self.pack = None  # images of the chosen character
+        self.control = None  # the control bar, when asked for
 
     def watch(self):
         last = fingerprint(self.ws)
@@ -144,7 +162,7 @@ def short(text, n=AGENT_SAY):
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
-def full(text, n=4000):
+def full(text, n=20_000):
     """The whole text of a message, kept within a size a page can show."""
     text = str(text).strip()
     return text if len(text) <= n else text[: n - 1] + "…"
@@ -223,6 +241,8 @@ class OpenCode:
         self.seen = set()  # (session, part, kind) already emitted
         self.cursor = {}  # session -> max part time_updated already read
         self.loaded = set()  # sessions whose recent history was shown
+        self.followed = set()  # conversations chosen in the chat, wherever they run
+        self.cache = {}  # conversation -> (state, its messages)
 
     def connect(self):
         if not OPENCODE_DB.exists():
@@ -235,22 +255,37 @@ class OpenCode:
         except sqlite3.Error:
             return None
 
-    def sessions(self, con):
-        rows = con.execute("select id, parent_id, directory, time_updated, title from session where directory is not null").fetchall()
+    @staticmethod
+    def all_sessions(con):
+        return con.execute("select id, parent_id, directory, time_updated, title from session where directory is not null").fetchall()
+
+    def latest(self, rows):
+        """The conversation of the project written last, or None."""
         mine = [r for r in rows if r["directory"] and Path(r["directory"]).resolve() == self.root]
-        if not mine:
-            return {}
         roots = [r for r in mine if not r["parent_id"]]
-        latest = max(roots or mine, key=lambda r: r["time_updated"] or 0)
-        ids = {latest["id"]}
-        changed = True
+        return max(roots or mine, key=lambda r: r["time_updated"] or 0) if mine else None
+
+    @staticmethod
+    def family(rows, top):
+        """A session and its subagents."""
+        ids, changed = {top}, True
         while changed:
             changed = False
-            for r in mine:
+            for r in rows:
                 if r["parent_id"] in ids and r["id"] not in ids:
                     ids.add(r["id"])
                     changed = True
-        return {sid: (sid != latest["id"], next((r["title"] or "" for r in mine if r["id"] == sid), "")) for sid in ids}
+        return [r for r in rows if r["id"] in ids]
+
+    def sessions(self, con):
+        """{session: (is a subagent, title, its conversation)} for the latest of the project and the chosen ones."""
+        rows = self.all_sessions(con)
+        latest = self.latest(rows)
+        out = {}
+        for top in ({latest["id"]} if latest else set()) | set(self.followed):
+            for r in self.family(rows, top):
+                out[r["id"]] = (r["id"] != top, r["title"] or "", top)
+        return out
 
     def rows(self, con, sid, after=None, limit=None):
         q = ("select p.id, p.message_id, p.time_created, p.time_updated, p.data, m.data as mdata "
@@ -268,13 +303,13 @@ class OpenCode:
             return []
         try:
             out = []
-            for sid, (side, title) in self.sessions(con).items():
-                out += self.session(con, sid, side, title)
+            for sid, (side, title, top) in self.sessions(con).items():
+                out += self.session(con, sid, side, title, top)
             return out
         finally:
             con.close()
 
-    def session(self, con, sid, side, title):
+    def session(self, con, sid, side, title, top):
         out = []
         if sid not in self.loaded:
             self.loaded.add(sid)
@@ -292,7 +327,7 @@ class OpenCode:
             if rows:
                 self.cursor[sid] = max(r["time_updated"] or 0 for r in rows)
         for row in rows:
-            out += self.part(sid, side, title, row)
+            out += self.part(sid, side, title, row, top)
         return out
 
     @staticmethod
@@ -302,7 +337,7 @@ class OpenCode:
         except (ValueError, OSError):
             return time.strftime("%H:%M:%S")
 
-    def part(self, sid, side, title, row):
+    def part(self, sid, side, title, row, top):
         try:
             d = json.loads(row["data"])
             md = json.loads(row["mdata"] or "{}")
@@ -311,7 +346,7 @@ class OpenCode:
         role, finish = md.get("role"), (md.get("finish") or "").lower()
         done = bool((md.get("time") or {}).get("completed"))
         kind = d.get("type")
-        base = {"session": sid[:8], "side": side, "title": title, "time": self.stamp(row["time_created"]),
+        base = {"session": top, "side": side, "title": title, "time": self.stamp(row["time_created"]),
                 "ts": time.time(), "agent": "opencode"}
         out = []
 
@@ -366,6 +401,79 @@ class OpenCode:
         return out
 
 
+    # ------------------------------------------------------------------ for the chat and its history
+    def follow(self, ident):
+        self.followed.add(ident)
+
+    def messages(self, con, rows, top):
+        family = self.family(rows, top)
+        state = tuple(sorted((r["id"], r["time_updated"] or 0) for r in family))
+        known = self.cache.get(top)
+        if known and known[0] == state:
+            return known[1]
+        replay, found = OpenCode(self.root, None), []  # its own memory: reading the past must not touch the live one
+        for s in family:
+            for row in replay.rows(con, s["id"]):
+                for e in replay.part(s["id"], s["id"] != top, s["title"] or "", row, top):
+                    if e["kind"] not in ("end", "result", "prompt"):
+                        day = time.strftime("%d/%m", time.localtime((row["time_created"] or 0) / 1000))
+                        found.append((row["time_created"] or 0, {"kind": e["kind"], "text": e["text"],
+                                      "full": e.get("full") or e["text"], "time": e["time"], "day": day}))
+        out = [m for _, m in sorted(found, key=lambda x: x[0])]
+        self.cache[top] = (state, out)
+        return out
+
+    def conversation(self, ident):
+        """(title, last write in seconds, messages) of a conversation; without an id, of the latest of the project."""
+        con = self.connect()
+        if con is None:
+            return None
+        try:
+            rows = self.all_sessions(con)
+            top = next((r for r in rows if r["id"] == ident), None) if ident else self.latest(rows)
+            if not top:
+                return None
+            return (top["id"], top["title"] or "", max(r["time_updated"] or 0 for r in self.family(rows, top["id"])) / 1000,
+                    self.messages(con, rows, top["id"]))
+        except sqlite3.Error:
+            return None
+        finally:
+            con.close()
+
+    def session_of(self, pids, dirs, alone):
+        """The conversation of an opencode process, or None when it cannot be told: never a guess.
+        With one opencode agent in its folder (`alone`): the latest one written there since the process started.
+        Otherwise, or before it writes: the one named on its command line."""
+        named, started = None, []
+        for pid in pids:
+            try:
+                args = Path(f"/proc/{int(pid)}/cmdline").read_bytes().decode("utf-8", "replace").split("\0")
+                named = named or next((m.group(1) for i, a in enumerate(args)
+                                       if (m := re.fullmatch(r"(?:--session=|-s |--session )?(ses_[A-Za-z0-9]+)", a))
+                                       and (a.startswith("--session=") or i and args[i - 1] in ("-s", "--session"))), None)
+                ticks = int(Path(f"/proc/{int(pid)}/stat").read_text().rsplit(")", 1)[1].split()[19])
+                boot = next(int(line.split()[1]) for line in Path("/proc/stat").read_text().splitlines() if line.startswith("btime"))
+                started.append(boot + ticks / os.sysconf("SC_CLK_TCK"))
+            except (OSError, ValueError, IndexError, StopIteration):
+                continue
+        con = self.connect()
+        if con is None:
+            return None
+        try:
+            rows = self.all_sessions(con)
+        except sqlite3.Error:
+            return None
+        finally:
+            con.close()
+        if alone and started:
+            where = {Path(d).resolve() for d in dirs}
+            recent = [r for r in rows if not r["parent_id"] and Path(r["directory"]).resolve() in where
+                      and max(x["time_updated"] or 0 for x in self.family(rows, r["id"])) / 1000 >= min(started) - 2]
+            if recent:
+                return max(recent, key=lambda r: r["time_updated"] or 0)["id"]
+        return named if any(r["id"] == named for r in rows) else None
+
+
 class Agents:
     """Follows the Claude Code transcripts of the project (~/.claude/projects/<root>/*.jsonl), read only.
 
@@ -380,6 +488,10 @@ class Agents:
         self.calls = {}  # tool_use id -> True when it runs tests, lint or verifications
         self.fails = {}  # (session, subagent) -> failed actions in a row
         self.edits = {}  # (session, subagent) -> {file: times of its recent edits}
+        self.cache = {}  # session -> (state of its files, its messages)
+        self.extra = set()  # transcripts outside the project's folder: agents working below it, or chosen with --pane
+        self.ids = {}  # conversation id -> its transcript
+        self.oc = OpenCode(root, live)
 
     def events(self, rec, session):
         side = bool(rec.get("isSidechain"))
@@ -452,11 +564,81 @@ class Agents:
         lines = (c or "").strip().splitlines()
         return {"kind": "pass", "id": ident, "text": short(lines[-1] if lines else "ok", 100), "full": full(c)}
 
+    # ------------------------------------------------------------------ the whole session, for the history of the page
+    def messages(self, main):
+        """Every message of a session and of its subagents, oldest first, as the history lists them."""
+        files = [main, *sorted((main.parent / main.stem / "subagents").glob("*.jsonl"))]
+        state = tuple((str(f), f.stat().st_size, f.stat().st_mtime_ns) for f in files)
+        known = self.cache.get(main.stem)
+        if known and known[0] == state:
+            return known[1]
+        replay, found = Agents(self.root, None), []  # its own memory: reading the past must not touch the live one
+        for f in files:
+            for line in f.read_bytes().splitlines():
+                try:
+                    rec = json.loads(line)
+                    events = replay.events(rec, main.stem)
+                    at = datetime.datetime.fromisoformat(rec["timestamp"].replace("Z", "+00:00")).astimezone() if events else None
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+                for e in events:
+                    kind = e["kind"]
+                    if kind in ("end", "result", "prompt") or (kind == "think" and not e["text"]):
+                        continue
+                    if kind == "confused":  # a live judgement on recent times: in the past only the failed action stays
+                        if "id" not in e:
+                            continue
+                        kind = "error"
+                    found.append((at, {"kind": kind, "text": e["text"], "full": e.get("full") or e["text"],
+                                       "time": at.strftime("%H:%M:%S"), "day": at.strftime("%d/%m")}))
+        out = [m for _, m in sorted(found, key=lambda x: x[0])]
+        self.cache[main.stem] = (state, out)
+        return out
+
+    def page_of(self, session, until, n):
+        """n messages of a conversation ending before position `until` (the latest ones without it).
+        `session` is the start of a Claude id or an opencode id; empty: the conversation written last."""
+        if not re.fullmatch(r"[A-Za-z0-9_-]{0,64}", session):
+            return None
+        other = self.oc.conversation(session) if not session or session.startswith("ses_") else None
+        found = [f for f in self.dir.glob("*.jsonl") if f.stem.startswith(session)] if self.dir.is_dir() else []
+        if session:
+            found += [f for f in list(self.extra) if f.stem.startswith(session) and f.is_file()]
+        main = max(found, key=lambda f: f.stat().st_mtime) if found and not session.startswith("ses_") else None
+        if other and (not main or other[2] > main.stat().st_mtime):
+            ident, title, _, items = other
+            agent = "opencode"
+        elif main:
+            ident, title, agent, items = main.stem[:8], "", "claude", self.messages(main)
+        else:
+            return None
+        end = len(items) if until is None else max(0, min(until, len(items)))
+        start = max(0, end - n)
+        return {"session": ident, "agent": agent, "title": title, "total": len(items), "start": start,
+                "items": items[start:end]}
+
+    def follow(self, ident):
+        """Follow this conversation wherever its transcript is; it may not be written yet."""
+        path = self.ids.get(ident)
+        if not path:
+            path = next(iter(self.dir.parent.glob(f"*/{ident}.jsonl")), None)
+            if not path:
+                return
+            self.ids[ident] = path
+        if path.parent != self.dir:
+            self.extra.add(path)
+
+    def transcripts(self):
+        yield from self.dir.rglob("*.jsonl") if self.dir.is_dir() else []
+        for main in list(self.extra):
+            if main.is_file():
+                yield main
+                yield from (main.parent / main.stem / "subagents").glob("*.jsonl")
+
     def watch(self):
-        oc = OpenCode(self.root, self.live) if OPENCODE_DB.exists() else None
         while True:
             new = []
-            for f in self.dir.rglob("*.jsonl") if self.dir.is_dir() else []:
+            for f in self.transcripts():
                 size = f.stat().st_size
                 if f not in self.pos:
                     self.pos[f] = size  # skip the past, but pick up where a session busy right now is
@@ -485,11 +667,10 @@ class Agents:
                         new += self.events(json.loads(line), session)
                     except (ValueError, AttributeError):
                         pass
-            if oc is not None:
-                try:
-                    new += oc.poll()
-                except (sqlite3.Error, ValueError, OSError):
-                    pass
+            try:
+                new += self.oc.poll()  # nothing without its database
+            except (sqlite3.Error, ValueError, OSError):
+                pass
             if new:
                 with self.live.cond:
                     self.live.agent += new
@@ -497,15 +678,70 @@ class Agents:
             time.sleep(0.5)
 
 
+def linker(adapter, follower):
+    """For the control bar: the conversation an agent is in, as the events of the page name it."""
+    def chat(session, peers):
+        try:
+            pids = adapter.pids(session)
+        except (AdapterError, AttributeError):  # no answer, or an adapter without pids
+            return None
+        if session["agent"] == "opencode":
+            alone = not any(p["agent"] == "opencode" and p["id"] != session["id"] and set(p["dirs"]) & set(session["dirs"])
+                            for p in peers)
+            ident = follower.oc.session_of(pids, session["dirs"], alone)
+            if ident:
+                follower.oc.follow(ident)
+            return ident
+        ident = claude_sessions.session_of(pids)
+        if not ident:
+            return None
+        follower.follow(ident)
+        return ident[:8]
+    return chat
+
+
 def handler(live):
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
+        def direct(self):
+            """From this computer, not through a proxy or another host name: what the past of a session asks."""
+            names = {k.lower() for k in self.headers.keys()}
+            port = self.server.server_address[1]
+            return (self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
+                    and not names & set(control.PROXY) and not any(n.startswith("tailscale-") for n in names))
+
+        def history(self):
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            if not self.direct():
+                return self.send_error(403)
+            try:
+                until = int(q["until"][0]) if "until" in q else None
+                n = max(1, min(int(q.get("n", ["5"])[0]), 50))
+                found = live.follower and live.follower.page_of(q.get("session", [""])[0], until, n)
+            except (ValueError, OSError):
+                found = None
+            if not found:
+                return self.send_error(404)
+            body = json.dumps(found, ensure_ascii=False).encode("utf-8", "replace")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
         def do_GET(self):
+            if self.path.split("?")[0] == "/history":
+                return self.history()
             if self.path.split("?")[0] in ("/", "/index.html"):
-                body = page(live.data, live=True, agents=live.agents, pack=live.pack).encode("utf-8")
+                nonce = secrets.token_urlsafe(16) if live.control else None
+                body = page(live.data, live=True, agents=live.agents, pack=live.pack, nonce=nonce).encode("utf-8")
                 self.send_response(200)
+                if nonce:
+                    self.send_header("Content-Security-Policy", control.csp(nonce))
+                    self.send_header("Referrer-Policy", "no-referrer")
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -543,6 +779,18 @@ def handler(live):
                 self.wfile.write(body)
             else:
                 self.send_error(404)
+
+        def do_POST(self):
+            if not (live.control and self.path.startswith("/control/")):
+                return self.send_error(404)
+            status, answer = live.control.handle(self.path, self.headers, self.rfile.read)
+            body = json.dumps(answer, ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
     return H
 
 
@@ -553,15 +801,27 @@ def serve(a):
     if a.agents:
         live.agents = True
         live.pack = character(a.agents)
-        ag = Agents(root, live)
+        ag = live.follower = Agents(root, live)
         threading.Thread(target=ag.watch, daemon=True).start()
         where = str(ag.dir)
         if OPENCODE_DB.exists():
             where += f" and opencode in {OPENCODE_DB}"
         print(f"following agent sessions in {where} (experimental)", flush=True)
+    if a.control:
+        try:
+            adapter = ADAPTERS[a.control]()
+            live.control = control.Control(adapter, root, a.port, a.pane)
+            if live.follower:
+                live.control.linker = linker(adapter, live.follower)
+        except AdapterError as e:
+            raise SystemExit(f"--control {a.control}: {e}")
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), handler(live))
     srv.daemon_threads = True
     url = f"http://127.0.0.1:{a.port}/"
+    if live.control:
+        url += f"#key={live.control.key}"
+        print(f"control bar on, through {a.control}: this address can command the agent, do not share or publish it",
+              flush=True)
     print(f"contract-factory live on {url} · watching {live.ws} · Ctrl-C to stop", flush=True)
     if a.open:
         webbrowser.open(url)
@@ -582,7 +842,12 @@ def main():
     ap.add_argument("--agents", nargs="?", const="lupin", choices=characters(), metavar="CHARACTER",
                     help="experimental: follow the Claude Code and opencode sessions of the project; CHARACTER is one of "
                          + ", ".join(characters()) + " (default lupin)")
+    ap.add_argument("--control", nargs="?", const="herdr", choices=list(ADAPTERS), metavar="TERMINAL",
+                    help="experimental: send messages and keys from the page to an agent of the project (default herdr)")
+    ap.add_argument("--pane", help="with --control, the only pane that can be commanded (default: any agent in the project)")
     a = ap.parse_args()
+    if a.pane and not a.control:
+        ap.error("--pane needs --control")
     if a.cmd == "serve":
         return serve(a)
     if not a.out:

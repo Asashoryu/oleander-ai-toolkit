@@ -195,9 +195,87 @@
     pic.show = m => { const src = url(pack.states[m] || pack.states.idle); if (pic.getAttribute("src") !== src) pic.src = src; };
   }
   const btext = dock.querySelector(".btext"), bmeta = dock.querySelector(".bmeta"), blog = dock.querySelector(".blog");
-  const VERB = { Read: "read", Grep: "read", Glob: "read", Edit: "edit", Write: "edit", MultiEdit: "edit", NotebookEdit: "edit" };
+  const VERB = { Read: "read", Grep: "read", Glob: "read", Edit: "edit", Write: "edit", MultiEdit: "edit", NotebookEdit: "edit",
+    read: "read", grep: "read", glob: "read", edit: "edit", write: "edit", multiedit: "edit" };  // the second line: opencode
   const bubble = dock.querySelector(".bubble");
   const history = {};
+  // ---- markdown of what the agent writes. The text is not trusted (it can quote files and web pages): raw HTML is
+  // shown as text, and the result is rebuilt keeping only the elements below and links to web or mail addresses
+  const PROSE = new Set(["say", "think", "ask"]);  // the other kinds are commands and outputs: shown as they are
+  const TAGS = new Set("P BR HR H1 H2 H3 H4 H5 H6 UL OL LI BLOCKQUOTE PRE CODE STRONG EM DEL A TABLE THEAD TBODY TR TH TD".split(" "));
+  function linkTo(node, href) {
+    if (/^(https?:\/\/|mailto:)/i.test(href)) {
+      const a = Object.assign(document.createElement("a"), { href, target: "_blank", rel: "noopener noreferrer", title: href });
+      return node.appendChild(a);
+    }
+    const m = /([A-Za-z0-9_-]+)\.md(?:#([\w-]+))?$/.exec(href), c = m && prev.contracts.find(c => c.id === m[1]);
+    if (!c) return node.appendChild(Object.assign(document.createElement("span"), { title: href }));  // a file path: not a link
+    const a = Object.assign(document.createElement("a"), { className: "md-go", title: "apri il contratto " + c.id });
+    a.dataset.go = m[2] && c.clauses.some(k => k.name === m[2]) ? c.id + "#" + m[2] : c.id;
+    return node.appendChild(a);
+  }
+  function copy(from, to) {
+    for (const n of from.childNodes) {
+      if (n.nodeType === 3) { to.append(n.textContent); continue; }
+      if (n.nodeType !== 1) continue;
+      const tag = n.tagName;
+      if (tag === "IMG") { copy({ childNodes: [] }, linkTo(to, n.getAttribute("src") || "")); to.lastChild.textContent = n.getAttribute("alt") || "immagine"; }
+      else if (tag === "INPUT") to.append(n.hasAttribute("checked") ? "☑ " : "☐ ");
+      else if (tag === "A") copy(n, linkTo(to, n.getAttribute("href") || ""));
+      else if (!TAGS.has(tag)) copy(n, to);
+      else {
+        const el = to.appendChild(document.createElement(tag));
+        if (tag === "OL" && /^\d+$/.test(n.getAttribute("start") || "")) el.start = +n.getAttribute("start");
+        copy(n, el);
+      }
+    }
+  }
+  function markdown(src) {
+    const r = new marked.Renderer();
+    r.html = h => esc(typeof h === "object" ? h.text : h);
+    const html = marked.parse(src, { renderer: r, gfm: true, breaks: true, mangle: false, headerIds: false });
+    const out = document.createDocumentFragment();
+    copy(new DOMParser().parseFromString(html, "text/html").body, out);  // a parsed document runs and loads nothing
+    return out;
+  }
+  function plainInto(el, text) { el.classList.remove("md"); el.textContent = text; }
+  function fullInto(el, kind, text) {  // the whole message: prose as markdown, when the library is there
+    if (!PROSE.has(kind) || !window.marked) return plainInto(el, text);
+    el.classList.add("md"); el.replaceChildren(markdown(text));
+  }
+  // the short line of the bubble: the same words without the marks
+  const unmark = t => String(t).replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/(\*\*|__|`+)/g, "").replace(/(^|\s)#{1,6}\s+/g, "$1");
+  // chat (with the control bar): the bubble stays open on the whole message, with the composer under it
+  let chatting = false;
+  // the latest real message of each conversation and of all, brought back when the character fell asleep
+  const lastBy = {};
+  let lastAny = null;
+  // the agent chosen in the chat: {key, chat, name}; chat is its conversation, null when it cannot be read.
+  // Without one (null) the character follows every session
+  let focus = null;
+  const latest = () => focus ? lastBy[focus.chat] : lastAny;
+  const ours = id => !focus || id === focus.chat;
+  const entry = (kind, session, full, text) => ({ cur: { text: unmark(text), full, of: { kind, session, text } }, meta: "", bad: false });
+  function expand() {
+    bubble.classList.add("wide");
+    cur ? fullInto(btext, cur.of.kind, cur.full) : plainInto(btext, !focus ? "Zzz.. scrivimi pure qui sotto."
+      : focus.chat ? "Ancora nessun messaggio da questo agente. Scrivimi pure qui sotto."
+        : "La conversazione di questo agente non è disponibile: premi >_ per vedere il suo terminale.");
+    btext.scrollTop = 0;
+  }
+  function chat(on) {
+    if (on === chatting) return;
+    chatting = on; dock.toggleAttribute("data-chat", on); clearInterval(typing);
+    if (on) {
+      const l = latest();
+      if (!cur && l) { cur = l.cur; bmeta.innerHTML = l.meta; bubble.classList.toggle("bad", l.bad); }
+      if (dock.dataset.sym === "talk") mood("idle");
+      return expand();
+    }
+    blog.hidden = true; bubble.classList.remove("wide");
+    if (dock.dataset.sym === "sleep") { cur = null; bubble.classList.remove("bad"); bmeta.innerHTML = ""; }
+    plainInto(btext, dock.dataset.sym === "sleep" ? "Zzz.." : cur ? cur.text : "");
+  }
   function ownerOf(file) {
     if (!file || !prev) return null;
     const c = prev.contracts.find(c => c.path === file || (c.files || []).some(f => f === file || file.startsWith(f.replace(/\/?\*.*$/, "") + "/")));
@@ -215,32 +293,49 @@
     dock.className = "m-" + (POSE[m] || m);
     dock.dataset.sym = m;
     if (pic) pic.show(pack.states[m] ? m : PACK_POSE[m] || m);
-    if (m === "sleep" && was !== "sleep") { clearInterval(typing); cur = null; bubble.classList.remove("wide", "bad"); bmeta.innerHTML = ""; btext.textContent = "Zzz.."; }
+    if (m === "sleep" && was !== "sleep" && !chatting) { clearInterval(typing); cur = null; bubble.classList.remove("wide", "bad"); bmeta.innerHTML = ""; plainInto(btext, "Zzz.."); }
   }
   function type(text) {  // the message appears letter by letter while the mouth moves
-    clearInterval(typing); btext.textContent = ""; let i = 0;
+    clearInterval(typing); plainInto(btext, ""); let i = 0;
     typing = setInterval(() => { btext.textContent = text.slice(0, i += 2); if (i >= text.length) { clearInterval(typing); btext.textContent = text; if (dock.dataset.sym === "talk") mood("idle"); } }, 28);
+  }
+  // a session is named by its agent and its title, else by its number when there is more than one; its id stays in
+  // the tooltip
+  const seen = [], names = {};  // id -> {agent, title}
+  function labelOf(id) {
+    const n = names[id] || {}, agent = n.agent || "claude";
+    return n.title ? `${agent} · ${n.title}` : agent + (id ? sessionName(id) : "");
+  }
+  function sessionName(id) {
+    if (!seen.includes(id)) seen.push(id);
+    return seen.length > 1 ? " " + (seen.indexOf(id) + 1) : "";
   }
   // fill the bubble with an event of a session
   function say(e, text, typed) {
     const c = ownerOf(e.file);
-    bmeta.innerHTML = e.kind === "think" && !e.text ? "" : `<span>${e.side ? "subagente" : esc(e.agent || "claude")} ${esc(e.title || e.session)}</span>${c ? `<button data-go="${esc(c)}">${esc(c)}</button>` : ""}`;
+    sessionName(e.session);  // numbers follow the order of arrival; the history shows them, the bubble does not
+    bmeta.innerHTML = c ? `<button data-go="${esc(c)}">${esc(c)}</button>` : "";
     bubble.classList.remove("wide");
     bubble.classList.toggle("bad", e.kind === "error" || e.kind === "confused");
-    cur = { text, full: e.full || text, of: e };
-    typed ? type(text) : (clearInterval(typing), btext.textContent = text);
+    const whole = e.full || text;
+    if (PROSE.has(e.kind)) text = unmark(text);
+    cur = { text, full: whole, of: e };
+    if (e.text) lastBy[e.session] = lastAny = { cur, meta: bmeta.innerHTML, bad: bubble.classList.contains("bad") };
+    if (chatting) { clearInterval(typing); return expand(); }
+    typed ? type(text) : (clearInterval(typing), plainInto(btext, text));
   }
-  const busy = s => s && (s.ask || s.open || s.pending.size);
+  const busy = s => s && Date.now() - s.at < (s.ask ? GIVE_UP_ASK : GIVE_UP) && (s.ask || s.open || s.pending.size);
   // what to show when nothing new is being told: the question, the running tool, thinking, or nothing to do
   function rest() {
     if (Date.now() < held) return;
     let s = sessions[curKey];
+    if (s && !ours(s.session)) s = undefined;
     if (!busy(s)) {
-      const other = Object.entries(sessions).filter(x => busy(x[1])).sort((a, b) => b[1].at - a[1].at)[0];
+      const other = Object.entries(sessions).filter(x => ours(x[1].session) && busy(x[1])).sort((a, b) => b[1].at - a[1].at)[0];
       if (other) { [curKey, s] = other; }
     }
     clearTimeout(sleepTimer);
-    const keep = bubble.classList.contains("wide");  // the user is reading the whole message
+    const keep = !chatting && bubble.classList.contains("wide");  // the user is reading the whole message; a chat follows
     const show = (m, e, text) => { mood(m); if (!keep && (!cur || cur.of !== e)) say(e, text); };
     if (s && s.ask) show("ask", s.ask, s.ask.text);
     else if (s && s.pending.size) { const p = [...s.pending.values()].pop(); show(p.mood, p.e, p.e.text); }
@@ -269,6 +364,7 @@
     aiOn = on; aibtn.setAttribute("aria-pressed", on); aibtn.classList.toggle("on", on);
     dock.hidden = !on;
     try { localStorage.setItem("cf-ai", on ? "on" : "off"); } catch {}
+    document.dispatchEvent(new CustomEvent("cf:ai"));
   }
   if (window.CF_LIVE && window.CF_AGENTS) {
     aibtn.hidden = false; setAi(aiOn);
@@ -279,18 +375,27 @@
     if (!aiOn) return;
     const key = e.session + (e.side ? "/sub" : "");
     const s = sessions[key] = sessions[key] || { session: e.session, title: e.title, open: false, ask: null, pending: new Map(), at: 0 };
-    s.at = Date.now(); curKey = key; curSession = e.session;
+    const mine = ours(e.session), settle = () => { if (mine) rest(); };
+    s.at = Date.now();
+    if (mine) { curKey = key; curSession = e.session; }
     if (e.title) s.title = e.title;
+    names[e.session] = { agent: e.agent, title: e.title };
     const done = () => { if (e.id) { s.pending.delete(e.id); if (s.ask && s.ask.id === e.id) s.ask = null; } };
-    if (e.kind === "end") { s.open = false; s.ask = null; s.pending.clear(); if (e.side) delete sessions[key]; return rest(); }
-    if (e.kind === "result") { done(); return rest(); }
+    if (e.kind === "end") { s.open = false; s.ask = null; s.pending.clear(); if (e.side) delete sessions[key]; return settle(); }
+    if (e.kind === "result") { done(); return settle(); }
     s.open = true;
-    if (e.kind === "prompt") { s.ask = null; s.pending.clear(); release(); return rest(); }
-    if (e.kind === "think" && !e.text) return rest();
+    if (e.kind === "prompt") { s.ask = null; s.pending.clear(); if (mine) release(); return settle(); }
+    if (e.kind === "think" && !e.text) return settle();
     const c = ownerOf(e.file);
     let m;
-    if (e.kind === "tool") {
-      m = e.test ? "test" : VERB[e.tool] || "work";
+    const toolMood = () => e.test ? "test" : VERB[e.tool] || "work";
+    if (!mine) {  // kept for when its agent is chosen
+      if (e.kind === "tool") s.pending.set(e.id || e.text, { mood: toolMood(), e });
+      else if (e.kind === "ask") s.ask = e;
+      else if (e.kind !== "think") done();
+      if (e.kind === "say" || e.kind === "ask") lastBy[e.session] = entry(e.kind, e.session, e.full || e.text, e.text);
+    } else if (e.kind === "tool") {
+      m = toolMood();
       s.pending.set(e.id || e.text, { mood: m, e });
       release(); mood(m); say(e, e.text);
     } else if (e.kind === "ask") {
@@ -302,35 +407,142 @@
       m = { say: "talk", error: "fail" }[e.kind] || e.kind;
       done(); release(); mood(m); say(e, e.kind === "confused" ? "Eh..? " + e.text : e.text, m === "talk"); hold(m);
     }
-    if (m === "ask" || m === "think" || HOLD[m] === undefined) { clearTimeout(sleepTimer); sleepTimer = setTimeout(() => { s.open = false; s.ask = null; s.pending.clear(); mood("sleep"); }, m === "ask" ? GIVE_UP_ASK : GIVE_UP); }
+    if (mine && (m === "ask" || m === "think" || HOLD[m] === undefined)) { clearTimeout(sleepTimer); sleepTimer = setTimeout(() => { s.open = false; s.ask = null; s.pending.clear(); mood("sleep"); }, m === "ask" ? GIVE_UP_ASK : GIVE_UP); }
     const h = history[e.session] = history[e.session] || [];
     h.push({ time: e.time || "", kind: e.kind, text: e.text, full: e.full || e.text });
     if (h.length > 300) h.shift();
-    if (!blog.hidden) drawLog();
+    if (!blog.hidden) refreshLog(e.session);
     if (c) {
       document.querySelectorAll(`.gcard[data-id="${c}"]`).forEach(x => { x.classList.remove("touch"); void x.offsetWidth; x.classList.add("touch"); });
       if (m === "edit") window.__graph.pulse(c, "flow");
     }
   }
   dock.addEventListener("click", ev => {
+    if (ev.target.closest("a[href]")) return;  // a link opens, without folding the bubble or the history line
     const g = ev.target.closest("[data-go]");
     if (g) return window.__cf.show(document.body.dataset.mode || "graph", g.dataset.go);
-    const item = ev.target.closest(".hi");
-    if (item) return item.classList.toggle("open");
-    if (ev.target.closest(".ch-fig")) { blog.hidden = !blog.hidden; if (!blog.hidden) drawLog(); return; }
+    const move = ev.target.closest("[data-log]");
+    if (move) return turnLog(move.dataset.log);
+    const item = ev.target.closest(".hi[data-at]");
+    if (item) {
+      const at = +item.dataset.at, open = item.classList.toggle("open");
+      return open ? log.open.add(at) : log.open.delete(at);
+    }
+    if (ev.target.closest(".ch-fig")) return window.__live.onFigure ? window.__live.onFigure() : toggleLog();
     // the bubble: the whole message, then back to the short one
-    if (ev.target.closest(".bubble") && cur) {
+    if (ev.target.closest(".bubble") && cur && !chatting) {
       clearInterval(typing);
       const wide = bubble.classList.toggle("wide");
-      btext.textContent = wide ? cur.full : cur.text;
+      wide ? fullInto(btext, cur.of.kind, cur.full) : plainInto(btext, cur.text);
     }
   });
-  function drawLog() {  // every message of the session, short; a click opens one in full
-    const h = history[curSession] || [];
-    const title = (sessions[curKey] && sessions[curKey].title) || curSession || "-";
-    blog.innerHTML = `<div class="bh">sessione ${esc(title)} · ${h.length} messaggi</div>` + (h.length ? h.map(x =>
-      `<div class="hi ${x.kind}"><span class="ht">${esc(x.time)}</span><span class="hs">${esc(x.text)}</span><span class="hf">${esc(x.full)}</span></div>`).join("") : "<div class=hi>nessun messaggio</div>");
-    blog.scrollTop = blog.scrollHeight;
+  // ---- history: the whole session in groups of 5, read by the server from the transcript
+  const GROUP = 5;
+  // until: the position after the last message shown, null to follow the latest; open: the lines unfolded
+  const log = { session: "", until: null, open: new Set(), total: 0, start: 0, shown: "", asked: 0, timer: 0 };
+  function toggleLog() {
+    blog.hidden = !blog.hidden;
+    if (blog.hidden) return;
+    resetLog();
   }
-  window.__live = { apply, agentSay };
+  function resetLog() {
+    Object.assign(log, { session: focus ? focus.chat || "" : curSession, until: null, open: new Set(), shown: "", total: 0, start: 0 });
+    blog.replaceChildren();
+    drawLog();
+  }
+  function turnLog(to) {
+    // first: the oldest of the groups ‹ walks through, counted from the latest
+    const end = log.until === null ? log.total : log.until;
+    const next = { first: log.total % GROUP || GROUP, older: log.start, newer: end + GROUP, last: log.total }[to];
+    log.until = next >= log.total ? null : next;
+    drawLog();
+  }
+  // a new message: only the group that follows the latest and the count change
+  function refreshLog(session) {
+    if (!ours(session) || log.session && session !== log.session) return;
+    clearTimeout(log.timer);
+    log.timer = setTimeout(drawLog, 300);
+  }
+  async function readLog() {
+    // an agent without a conversation: never show another one in its place
+    if (focus && !focus.chat) return { session: "", total: 0, start: 0, items: [], missing: true };
+    const query = new URLSearchParams({ session: log.session, n: GROUP });
+    if (log.until !== null) query.set("until", log.until);
+    try {
+      const r = await fetch("history?" + query);
+      if (r.ok) return await r.json();
+    } catch {}
+    // no transcript to read: what the page has received since it was opened
+    const session = log.session || curSession, h = history[session] || [];
+    const end = log.until === null ? h.length : Math.min(log.until, h.length), start = Math.max(0, end - GROUP);
+    return { session, total: h.length, start, items: h.slice(start, end), partial: true };
+  }
+  async function drawLog() {
+    const turn = ++log.asked, d = await readLog();
+    if (turn !== log.asked || blog.hidden) return;  // a newer request took over
+    log.session = d.session; log.total = d.total; log.start = d.start;
+    const end = d.start + d.items.length, latest = log.until === null;
+    if (d.agent) names[d.session] = { agent: d.agent, title: d.title };
+    const name = focus && (d.missing || d.session === focus.chat) ? focus.name : labelOf(d.session);
+    const sig = JSON.stringify([d.session, d.start, d.total, end, d.partial, name]);
+    if (sig === log.shown) return;
+    const samePlace = log.shown && JSON.parse(log.shown)[1] === d.start;
+    const scroll = blog.scrollTop;
+    log.shown = sig;
+    const nav = (to, text, title, off) => `<button type="button" data-log="${to}" title="${title}" aria-label="${title}"${off ? " disabled" : ""}>${text}</button>`;
+    const today = new Date().toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" });
+    blog.innerHTML = `<div class="lhead"><span title="${esc(name)} · sessione ${esc(d.session || "-")}">${esc(name)}${d.partial ? " · solo da quando la pagina è aperta" : ""}</span>
+      <span class="lnav">${nav("first", "«", "i primi messaggi", d.start === 0)}${nav("older", "‹", "5 messaggi precedenti", d.start === 0)}<b>${d.total ? `${d.start + 1}–${end} di ${d.total}` : "0"}</b>${nav("newer", "›", "5 messaggi successivi", latest)}${nav("last", "»", "gli ultimi messaggi", latest)}</span></div>`
+      + (d.items.length ? d.items.map((x, i) =>
+        `<div class="hi ${esc(x.kind)}${log.open.has(d.start + i) ? " open" : ""}" data-at="${d.start + i}"><span class="ht">${x.day && x.day !== today ? esc(x.day) + " " : ""}${esc(x.time)}</span><span class="hs">${esc(PROSE.has(x.kind) ? unmark(x.text) : x.text)}</span><div class="hf"></div></div>`).join("")
+        : `<div class="hi">${d.missing ? "cronologia non disponibile per questo agente" : "nessun messaggio"}</div>`);
+    blog.querySelectorAll(".hf").forEach((el, i) => fullInto(el, d.items[i].kind, d.items[i].full));
+    blog.scrollTop = samePlace ? scroll : latest ? blog.scrollHeight : 0;
+  }
+  // the latest answer of a conversation read from its transcript, when the page has not received it: after a load,
+  // a restart of the server, or the choice of another agent. Without a name: the transcript written last.
+  // The character stays as it is: nothing new is happening
+  async function recall(session) {
+    const had = session ? lastBy[session] : null;
+    let d;
+    try {
+      const r = await fetch("history?" + new URLSearchParams({ session, n: 50 }));
+      if (!r.ok) return;
+      d = await r.json();
+    } catch { return; }
+    const x = d.items.filter(m => m.kind === "say" || m.kind === "ask").pop();
+    if (!x || (session ? lastBy[session] !== had : lastAny || focus)) return;  // what arrived meanwhile is newer
+    const item = lastBy[d.session] = entry(x.kind, d.session, x.full, x.text);
+    if (d.agent) names[d.session] = { agent: d.agent, title: d.title };
+    if (!session) { lastAny = item; curSession = curSession || d.session; sessionName(d.session); }
+    if (!ours(d.session) || (cur && !(had && cur === had.cur))) return;  // something else is on screen
+    cur = item.cur;
+    if (chatting) expand();
+    else if (dock.dataset.sym !== "sleep") plainInto(btext, cur.text);
+  }
+  // the choice of an agent in the chat: bubble, mood and history become its own
+  function select(next) {
+    const same = focus && next ? focus.key === next.key && focus.chat === next.chat : focus === next;
+    const renamed = same && next && focus.name !== next.name;
+    focus = next;
+    if (same) { if (renamed && !blog.hidden) drawLog(); return; }
+    release(); clearInterval(typing); clearTimeout(sleepTimer);
+    cur = null; bmeta.innerHTML = ""; bubble.classList.remove("bad");
+    if (!chatting) bubble.classList.remove("wide");
+    curSession = focus ? focus.chat || "" : lastAny ? lastAny.cur.of.session : "";
+    curKey = curSession;
+    const working = Object.values(sessions).some(s => ours(s.session) && busy(s));
+    if (working) rest();
+    else {
+      mood("sleep");
+      const l = latest();
+      if (chatting) { if (l) { cur = l.cur; bubble.classList.toggle("bad", l.bad); } expand(); }
+      else plainInto(btext, "Zzz..");
+    }
+    if (!blog.hidden) resetLog();
+    // while it works, what it is doing stays on screen: the transcript is read only for an agent at rest
+    if (window.CF_AGENTS && !working && (!focus || focus.chat)) recall(focus ? focus.chat : "");
+  }
+  if (window.CF_LIVE && window.CF_AGENTS) recall("");
+  window.__live = { apply, agentSay, dock, chat, select, toggleLog, onFigure: null };
 })();

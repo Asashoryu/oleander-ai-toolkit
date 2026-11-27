@@ -16,6 +16,7 @@ Skills and workflows for Claude Code. Terms are defined in [CONTEXT.md](CONTEXT.
 | `summarize` | skill | Tells all the atoms of a `compress` report as one narration, with the places as references, rendered as an HTML page. |
 | `stoplight` | skill | Reorganises the atoms of a `compress` report into a graph of facts, interpretations and suppositions, finds the gaps of the source and proposes completions.
 | `stoplight-live` | skill | Live mode of `stoplight`: the agent is concise and everything it writes carries its type F, I or S, until the user says "esci". No report. |
+| `contract-factory` | skill | Draws a contract-flow workspace as one HTML page of nested boxes: each contract opens to be read in full, with its children inside, and chips jump between the clauses bound by `covered-by`. |
 
 **Requires** Matt Pocock's `mattpocock-skills:grilling` skill ([mattpocock/skills](https://github.com/mattpocock/skills)).
 

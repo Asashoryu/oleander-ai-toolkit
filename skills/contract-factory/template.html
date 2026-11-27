@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contract boxes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400..700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<header id="head">
+  <div><div class="eyebrow">Contract factory</div><h1 id="title"></h1></div>
+  <div class="seg"><button data-mode="boxes" class="on">scatole</button><button data-mode="graph">grafo</button></div>
+  <span class="live" id="live" hidden title="aggiornamento in tempo reale"><i></i>LIVE</span>
+  <span class="sp"></span>
+  <input type="search" id="q" placeholder="cerca contratto o clausola" autocomplete="off">
+  <button class="btn" id="collapse">chiudi tutto</button>
+  <button class="btn" id="feedbtn" hidden>attività <b id="feedn">0</b></button>
+  <div id="hits"></div>
+</header>
+<div id="flowband" hidden></div>
+<section id="stats"></section>
+<main id="tree"></main>
+<div id="gwrap" hidden>
+  <div id="gview"><div id="gworld"><svg id="gedges"></svg></div></div>
+  <aside id="gpanel"></aside>
+  <div id="gbar"><label class="btn"><input type="checkbox" id="gall"> tutte le clausole</label><button class="btn" id="gfit">adatta</button></div>
+  <div id="ginfo"></div>
+  <div id="glegend"><div><s class="l-dn"></s>coperta da (verso il basso)</div><div><s class="l-up"></s>copre (verso l'alto)</div><div><s class="l-k"></s>implements</div><div><s class="l-brk"></s>catena con ticket aperto</div><div><i class="l-dot"></i>impulso dell'agente</div><div><span style="color:var(--tomato)">●</span> ticket aperto</div></div>
+</div>
+<div id="toasts"></div>
+<aside id="feed"><h3>Attività</h3><div id="feedlist"><p class="empty">Nessun cambiamento da quando la pagina è aperta.</p></div></aside>
+<script>/*LIVE*/</script>
+<script>window.CONTRACT_DATA = /*DATA*/;</script>
+<script>/*SCRIPT*/</script>
+<script>/*GRAPH*/</script>
+<script>/*LIVEJS*/</script>
+</body>
+</html>

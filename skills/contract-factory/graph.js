@@ -1,0 +1,374 @@
+// contract-factory graph view: contracts by level, clause rows, covered-by edges from clause to clause.
+// Small cards by default; a click opens a card and the cards bound to it (clause rows), a click on a clause opens its text; wrapped rows, broken chains,
+// flowing edges on the focused and the agent's chain, agent pulses, a side panel with the whole contract,
+// and smooth moves when live data changes.
+// Sections: index, layout, cards, edges, broken chains, focus, panel, pulses, pan/zoom, api.
+(function () {
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const W = 280, GAP_X = 50, GAP_ROW = 70, GAP_Y = 190, PAD = 80, LABEL = 90, MAX_ROW = 10, MOVE = 480;
+  const isOpen = t => t.status === "open" || t.status === "rerouted";
+
+  // ------------------------------------------------------------------ index
+  let D, C, K, down, up, tByKey, kids, levels, lv, pos, broken;
+  const linked = key => down[key].length || (up[key] || []).length || tByKey[key] || broken[key];
+  function load(data) {
+    D = data; C = {}; K = {}; down = {}; up = {}; tByKey = {}; kids = {}; levels = {}; pos = {}; broken = {};
+    D.contracts.forEach(c => { C[c.id] = c; kids[c.id] = []; });
+    D.contracts.forEach(c => c.implements.forEach(p => kids[p] && kids[p].push(c.id)));
+    D.contracts.forEach(c => c.clauses.forEach(k => { const key = c.id + "#" + k.name; K[key] = Object.assign({}, k, { key, contract: c.id }); down[key] = []; up[key] = up[key] || []; }));
+    Object.values(K).forEach(k => k.covered_by.forEach(r => { if (!K[r]) return; down[k.key].push(r); (up[r] = up[r] || []).push(k.key); }));
+    D.tickets.filter(isOpen).forEach(t => { const key = t.contract + "#" + t.clause; (tByKey[key] = tByKey[key] || []).push(t); });
+    // broken chain: a clause with an open ticket breaks every clause above it; `code` wins over `contract`/`escalate`
+    Object.entries(tByKey).forEach(([key, ts]) => {
+      const kind = ts.some(t => t.direction === "code") ? "code" : "contract", q = [key];
+      while (q.length) { const x = q.pop(); if (!K[x] || broken[x] === "code" || broken[x] === kind) continue; broken[x] = kind; q.push(...(up[x] || [])); }
+    });
+    D.contracts.forEach(c => (levels[c.level] = levels[c.level] || []).push(c.id));
+    lv = Object.keys(levels).map(Number).sort((a, b) => a - b);
+    if (!lv.length) return;
+    const setPos = l => levels[l].forEach((id, i) => pos[id] = (i + .5) / levels[l].length);
+    const own = id => kids[id].filter(x => C[x].implements.length === 1).length;
+    levels[lv[0]].sort((a, b) => own(b) - own(a) || a.localeCompare(b)); setPos(lv[0]);
+    const bary = (id, nb) => { const ps = nb(id).filter(x => pos[x] !== undefined); return ps.length ? ps.reduce((s, x) => s + pos[x], 0) / ps.length : pos[id] ?? .5; };
+    for (let it = 0; it < 6; it++) {
+      lv.slice(1).forEach(l => { levels[l].sort((a, b) => bary(a, x => C[x].implements) - bary(b, x => C[x].implements)); setPos(l); });
+      lv.slice(0, -1).reverse().forEach(l => { levels[l].sort((a, b) => bary(a, x => kids[x]) - bary(b, x => kids[x])); setPos(l); });
+    }
+  }
+
+  // ------------------------------------------------------------------ layout: levels in rows of at most MAX_ROW, children kept under their main parent
+  function rowsOf(l) {
+    const groups = [];
+    levels[l].forEach(id => {
+      const p = C[id].implements.filter(x => C[x]).sort((a, b) => (pos[a] ?? 9) - (pos[b] ?? 9))[0] || "";
+      const g = groups[groups.length - 1];
+      if (g && g.p === p) g.ids.push(id); else groups.push({ p, ids: [id] });
+    });
+    const rows = [[]];
+    groups.forEach(g => {
+      for (let i = 0; i < g.ids.length; i += MAX_ROW) {
+        const part = g.ids.slice(i, i + MAX_ROW), row = rows[rows.length - 1];
+        if (row.length && row.length + part.length > MAX_ROW) rows.push([...part]); else row.push(...part);
+      }
+    });
+    return rows;
+  }
+  function layout() {
+    const all = lv.map(l => [l, rowsOf(l)]);
+    const widest = Math.max(1, ...all.flatMap(([, rs]) => rs.map(r => r.length)));
+    const totalW = widest * W + (widest - 1) * GAP_X;
+    let y = PAD;
+    labels.innerHTML = "";
+    all.forEach(([l, rs], i) => {
+      if (i) labels.insertAdjacentHTML("beforeend", `<div class="gband" style="top:${y - GAP_Y / 2}px;width:${totalW + LABEL + PAD * 2}px"></div>`);
+      labels.insertAdjacentHTML("beforeend", `<div class="glvl" style="left:${PAD}px;top:${y}px">L${l}</div>`);
+      rs.forEach((ids, r) => {
+        const rowW = ids.length * W + (ids.length - 1) * GAP_X;
+        let x = PAD + LABEL + (totalW - rowW) / 2, h = 0;
+        ids.forEach(id => { const el = cards.get(id); el.style.left = x + "px"; el.style.top = y + "px"; el._x = x; el._y = y; x += W + GAP_X; h = Math.max(h, el.offsetHeight); });
+        y += h + (r < rs.length - 1 ? GAP_ROW : GAP_Y);
+      });
+    });
+    bounds = { w: totalW + LABEL + PAD * 2, h: y - GAP_Y + PAD };
+    world.style.width = bounds.w + "px"; world.style.height = bounds.h + "px";
+    svg.setAttribute("width", bounds.w); svg.setAttribute("height", bounds.h);
+  }
+
+  // ------------------------------------------------------------------ cards (kept between renders, so they can move)
+  const view = document.getElementById("gview"), world = document.getElementById("gworld"), svg = document.getElementById("gedges");
+  const labels = document.createElement("div"); world.prepend(labels);
+  const cards = new Map(), paths = new Map();
+  let showAll = false, focus = null, bounds = { w: 0, h: 0 }, built = false;
+  // expansion: a card opens to show its clauses (level 2), a clause opens to show its text (level 3).
+  // openBy[id] = the cards whose click opened `id`; a card closes when nothing keeps it open.
+  const openBy = new Map();
+  const isOpenCard = id => openBy.has(id) && openBy.get(id).size > 0;
+  function cardHTML(c) {
+    const vis = c.clauses.filter(k => showAll || linked(c.id + "#" + k.name)), hidden = c.clauses.length - vis.length;
+    const kc = c.root ? "root" : c.leaf ? "leaf" : "mid", kl = c.root ? "radice" : c.leaf ? "foglia" : "intermedio";
+    const keys = c.clauses.map(k => c.id + "#" + k.name), nOpen = keys.filter(k => tByKey[k]).length, nBrk = keys.filter(k => broken[k] && !tByKey[k]).length;
+    const dots = keys.map(k => `<i class="${tByKey[k] ? "t" : broken[k] ? "b" : ""}"></i>`).join("");
+    const rows = vis.map(k => {
+      const key = c.id + "#" + k.name, out = down[key].length, inn = (up[key] || []).length;
+      const brk = broken[key] && !tByKey[key] ? ` gbrk ${broken[key]}` : "";
+      return `<div class="gcl${brk}" data-k="${esc(key)}" title="${esc(k.text)}"><i class="${out ? "out" : ""} ${inn ? "in" : ""}"></i><span class="gn">${esc(k.name)}</span>${tByKey[key] ? `<em>●</em>` : brk ? `<em class="w" title="dipende da un ticket aperto">⚠</em>` : ""}</div>`;
+    }).join("");
+    return `<div class="gfar" data-c="${esc(c.id)}"><span class="kind ${kc}">${kl}</span><button class="gread" data-read="${esc(c.id)}" title="leggi il contratto">leggi →</button><b>${esc(c.name)}</b><span class="dots">${dots}</span></div>
+      <div class="gch" data-c="${esc(c.id)}"><span class="kind ${kc}">${kl}</span>${nOpen ? `<span class="gt">${nOpen} ticket</span>` : nBrk ? `<span class="gt w">⚠ dipende</span>` : ""}<b>${esc(c.name)}</b>
+        <span class="gid">${esc(c.id)}</span><button class="gread" data-read="${esc(c.id)}" title="leggi il contratto">leggi →</button></div>
+      <div class="grows">${rows}${hidden ? `<div class="gmore">+ ${hidden} clausol${hidden === 1 ? "a" : "e"} senza legami</div>` : ""}</div>`;
+  }
+  function render(animate) {
+    const seen = new Set();
+    D.contracts.forEach(c => {
+      let el = cards.get(c.id);
+      if (!el) { el = document.createElement("div"); el.className = "gcard" + (built ? " enter" : ""); el.dataset.id = c.id; world.appendChild(el); cards.set(c.id, el); }
+      const was = el.classList.contains("x"), now = isOpenCard(c.id);
+      el.innerHTML = cardHTML(c); el.classList.toggle("x", now); seen.add(c.id);
+      if (built && was !== now) { el.classList.add("opening"); setTimeout(() => el.classList.remove("opening"), 400); }
+    });
+    cards.forEach((el, id) => { if (!seen.has(id)) { cards.delete(id); el.classList.add("leave"); setTimeout(() => el.remove(), 400); } });
+    world.classList.toggle("moving", !!animate);
+    layout();
+    syncEdges(animate);
+    applyFocus();
+    if (typeof markRead === "function") markRead();
+    if (animate) { trackEdges(MOVE + 60); setTimeout(() => world.classList.remove("moving"), MOVE + 60); }
+    document.dispatchEvent(new CustomEvent("cf:rendered"));
+  }
+
+  // ------------------------------------------------------------------ edges: kept by key, so new ones draw in and old ones fade out
+  const rowEl = key => world.querySelector(`.gcl[data-k="${CSS.escape(key)}"]`);
+  const at = (el, card) => ({ x: card.offsetLeft + el.offsetLeft, y: card.offsetTop + el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
+  function geometry(key) {
+    const [t, rest] = [key[0], key.slice(2)], [a, b] = rest.split(">");
+    if (t === "c") {
+      const A = cards.get(a), B = cards.get(b); if (!A || !B) return null;
+      const x1 = A.offsetLeft + W / 2, y1 = A.offsetTop + A.offsetHeight, x2 = B.offsetLeft + W / 2, y2 = B.offsetTop, m = Math.max(40, (y2 - y1) / 2);
+      return `M${x1},${y1} C${x1},${y1 + m} ${x2},${y2 - m} ${x2},${y2}`;
+    }
+    const ra = rowEl(a), rb = rowEl(b); if (!ra || !rb || !ra.closest(".gcard.x") || !rb.closest(".gcard.x")) return null;
+    const A = at(ra, ra.closest(".gcard")), B = at(rb, rb.closest(".gcard"));
+    const right = B.x + B.w / 2 >= A.x + A.w / 2, s = right ? 1 : -1, sx = right ? A.x + A.w : A.x, sy = A.y + 11, ey = B.y + 11;
+    const same = Math.abs(B.x - A.x) < W, ex = same ? sx : (right ? B.x : B.x + B.w), c2 = same ? s : -s, dx = Math.max(60, Math.abs(ex - sx) / 3);
+    return `M${sx},${sy} C${sx + s * dx},${sy} ${ex + c2 * dx},${ey} ${ex},${ey}`;
+  }
+  function edgeKeys() {
+    const out = [];
+    D.contracts.forEach(c => kids[c.id].forEach(ch => out.push("c:" + c.id + ">" + ch)));
+    Object.entries(down).forEach(([a, bs]) => bs.forEach(b => out.push("k:" + a + ">" + b)));
+    return out;
+  }
+  let known = null;
+  function syncEdges() {
+    if (!svg.querySelector("defs")) svg.innerHTML = `<defs><marker id="gar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="context-stroke"/></marker></defs><g id="gpaths"></g><g id="gpulses"></g>`;
+    const g = svg.querySelector("#gpaths"), keys = edgeKeys(), now = new Set(keys);
+    keys.forEach(key => {
+      let p = paths.get(key);
+      if (!p) {
+        p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        const [a, b] = key.slice(2).split(">");
+        p.setAttribute("class", key[0] === "c" ? "gk" : "ge"); p.dataset.a = a; p.dataset.b = b;
+        if (key[0] === "k") p.setAttribute("marker-end", "url(#gar)");
+        if (known && !known.has(key)) p.classList.add("enter");
+        g.appendChild(p); paths.set(key, p);
+      }
+      const d = geometry(key); p.classList.toggle("off", !d); if (d) p.setAttribute("d", d);
+      if (p.classList.contains("enter")) { p.setAttribute("pathLength", "1"); setTimeout(() => { p.classList.remove("enter"); p.removeAttribute("pathLength"); }, 1300); }
+      const b = key.slice(2).split(">")[1];
+      p.classList.toggle("brk", key[0] === "k" && !!broken[b]);
+      p.classList.toggle("dash", key[0] === "k" && broken[b] === "contract");
+    });
+    paths.forEach((p, key) => { if (!now.has(key)) { paths.delete(key); p.classList.add("leave"); setTimeout(() => p.remove(), 500); } });
+    known = now;
+  }
+  function trackEdges(ms) {  // follow the cards while they move
+    const end = performance.now() + ms;
+    const step = () => { paths.forEach((p, key) => { const d = geometry(key); if (d) p.setAttribute("d", d); }); if (performance.now() < end) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
+
+  // ------------------------------------------------------------------ focus, and the agent's chain flowing
+  const closure = (start, nb) => { const s = new Set(), q = [...start]; while (q.length) (nb[q.pop()] || []).forEach(x => { if (!s.has(x)) { s.add(x); q.push(x); } }); return s; };
+  const cClosure = (id, f) => { const s = new Set(), q = [id]; while (q.length) f(q.pop()).forEach(x => { if (C[x] && !s.has(x)) { s.add(x); q.push(x); } }); return s; };
+  function agentKey() {
+    const f = D.flow; if (!f) return "";
+    if (f.contract) return f.contract;
+    const t = D.tickets.find(x => x.id === f.ticket); return t ? t.contract + "#" + t.clause : "";
+  }
+  function applyFocus() {
+    view.classList.toggle("focus", !!focus);
+    world.querySelectorAll(".dim,.dn,.upc,.sel,.on").forEach(n => n.classList.remove("dim", "dn", "upc", "sel", "on"));
+    paths.forEach(p => p.classList.remove("dn", "upc", "on", "flow"));
+    const ak = agentKey();
+    if (ak && K[ak]) { const ch = new Set([ak, ...closure([ak], up)]); paths.forEach(p => { if (p.classList.contains("ge") && ch.has(p.dataset.a) && ch.has(p.dataset.b)) p.classList.add("flow"); }); }
+    const info = document.getElementById("ginfo");
+    if (!focus) { info.innerHTML = ""; return; }
+    let seeds, keep;
+    if (focus.k) { seeds = [focus.k]; keep = new Set([K[focus.k].contract, ...K[focus.k].on]); }
+    else { seeds = C[focus.c].clauses.map(k => focus.c + "#" + k.name); keep = new Set([focus.c, ...cClosure(focus.c, x => C[x].implements), ...cClosure(focus.c, x => kids[x])]); }
+    const dn = closure(seeds, down), upc = closure(seeds, up);
+    [...dn, ...upc].forEach(k => keep.add(K[k].contract));
+    cards.forEach((el, id) => keep.has(id) ? el.classList.toggle("sel", !focus.k && id === focus.c) : el.classList.add("dim"));
+    world.querySelectorAll(".gcl").forEach(el => {
+      const k = el.dataset.k;
+      if (focus.k && k === focus.k) el.classList.add("sel"); else if (dn.has(k)) el.classList.add("dn"); else if (upc.has(k)) el.classList.add("upc");
+      else if (focus.k || !seeds.includes(k)) el.classList.add("dim");
+    });
+    const inDn = new Set([...seeds, ...dn]), inUp = new Set([...seeds, ...upc]);
+    paths.forEach(p => {
+      if (p.classList.contains("gk")) { if (keep.has(p.dataset.a) && keep.has(p.dataset.b)) p.classList.add("on"); return; }
+      const a = p.dataset.a, b = p.dataset.b;
+      if (inDn.has(a) && dn.has(b)) p.classList.add("dn", "flow"); else if (upc.has(a) && inUp.has(b)) p.classList.add("upc", "flow");
+    });
+    info.innerHTML = focus.k ? `<b>${esc(focus.k)}</b><span>${esc(K[focus.k].text)}</span><small>${dn.size} clausole sotto · ${upc.size} sopra${broken[focus.k] ? " · ⚠ catena con ticket aperto" : ""} · Esc per uscire</small>`
+      : `<b>${esc(C[focus.c].name)}</b><small>${C[focus.c].clauses.length} clausole · Esc per uscire</small>`;
+  }
+  function frame() {
+    const els = [...cards.values()].filter(e => !e.classList.contains("dim")); if (!els.length) return fit();
+    const x0 = Math.min(...els.map(e => e._x)), y0 = Math.min(...els.map(e => e._y));
+    const x1 = Math.max(...els.map(e => e._x + e.offsetWidth)), y1 = Math.max(...els.map(e => e._y + e.offsetHeight));
+    const r = view.getBoundingClientRect(), free = r.width - (panel.classList.contains("open") ? panel.offsetWidth : 0), m = 50;
+    sc = Math.min(1.05, (free - 2 * m) / (x1 - x0), (r.height - 2 * m) / (y1 - y0));
+    tx = m + (free - 2 * m - (x1 - x0) * sc) / 2 - x0 * sc; ty = m + (r.height - 2 * m - (y1 - y0) * sc) / 2 - y0 * sc; animate();
+  }
+  function setFocus(f, pan) {
+    focus = f; applyFocus();
+    if (pan && f) frame();
+  }
+  // re-render keeping one card where it is on screen, so the view does not jump
+  function rerender(anchorId) {
+    const a = anchorId && cards.get(anchorId), before = a ? a._y : 0;
+    render(true);
+    if (a && cards.get(anchorId)) { ty -= (cards.get(anchorId)._y - before) * sc; apply(); }
+  }
+  const neighbours = id => {  // the cards bound to this one by clause links, both ways
+    const out = new Set();
+    C[id].clauses.forEach(k => { const key = id + "#" + k.name; [...down[key], ...(up[key] || [])].forEach(x => out.add(K[x].contract)); });
+    out.delete(id); return out;
+  };
+  function toggleCard(id) {  // one open card at a time: its group replaces the previous one; a second click closes it
+    const isSource = openBy.has(id) && openBy.get(id).has(id);
+    openBy.clear();
+    if (isSource) focus = null;
+    else { [id, ...neighbours(id)].forEach(x => openBy.set(x, new Set([id]))); focus = { c: id }; }
+    rerender(id);
+  }
+  function selectClause(key) {  // light the clause's chain and explain it in the box at the top left; nothing moves
+    focus = focus && focus.k === key ? { c: K[key].contract } : { k: key };
+    applyFocus();
+  }
+  function collapseAll() { const keep = focus && (focus.k ? K[focus.k].contract : focus.c); openBy.clear(); focus = null; rerender(keep); }
+
+  // ------------------------------------------------------------------ panel: the whole contract, drawn like the boxes
+  const panel = document.getElementById("gpanel");
+  let panelC = null;
+  function openPanel(id, clause) {
+    const same = panelC === id, top = panel.scrollTop;
+    panelC = id;
+    panel.innerHTML = `<div class="gph"><span class="kind ${C[id].root ? "root" : C[id].leaf ? "leaf" : "mid"}">${C[id].root ? "radice" : C[id].leaf ? "foglia" : "intermedio"}</span>
+      <b>${esc(C[id].name)}</b><span class="gid">${esc(id)}</span><button class="gread" data-read="${esc(id)}">scatole →</button><span class="x" data-close>×</span></div>` + window.__cf.body(id);
+    window.__cf.diagrams(panel);
+    panel.classList.add("open");
+    if (same) panel.scrollTop = top;
+    const row = clause && panel.querySelector(`.cl[data-k="${CSS.escape(clause)}"]`);
+    if (row && !same) { row.scrollIntoView({ block: "center" }); row.classList.add("flash"); }
+    markRead();
+    document.dispatchEvent(new CustomEvent("cf:rendered"));
+  }
+  function keepVisible(id) {  // slide the graph so the card stays in the part of the view the panel leaves free
+    const el = cards.get(id); if (!el) return;
+    const v = view.getBoundingClientRect(), r = el.getBoundingClientRect(), m = 30;
+    const right = v.right - panel.offsetWidth - m, left = v.left + m;
+    let dx = 0;
+    if (r.right > right) dx = right - r.right;
+    if (r.left + dx < left) dx = left - r.left;
+    if (r.width > right - left) dx = left - r.left;  // wider than the free part: keep its left edge in view
+    // vertically: below the box at the top left, and high enough that its clauses are not under the legend
+    const info = document.getElementById("ginfo"), ib = info.offsetHeight ? info.getBoundingClientRect().bottom : v.top + 60;
+    let dy = 0;
+    if (r.top < ib + 12 || r.top > v.bottom - 280) dy = ib + 20 - r.top;
+    if (dx || dy) { tx += dx; ty += dy; animate(); }
+  }
+  function closePanel() { panelC = null; panel.classList.remove("open"); markRead(); }
+  function markRead() {  // the button of the card whose contract is in the panel closes it
+    world.querySelectorAll(".gcard [data-read]").forEach(b => {
+      const on = b.dataset.read === panelC;
+      b.classList.toggle("on", on); b.textContent = on ? "chiudi ×" : "leggi →";
+      b.title = on ? "chiudi il pannello" : "leggi il contratto";
+    });
+  }
+  panel.addEventListener("click", e => {
+    if (e.target.closest("[data-close]")) return closePanel();
+    const rd = e.target.closest("[data-read]"); if (rd) return window.__cf.show("boxes", rd.dataset.read);
+  });
+
+  // ------------------------------------------------------------------ pulses: a dot climbs from a clause to the roots
+  const queue = []; let pulsing = false;
+  function pulse(key, kind) { queue.push([key, kind]); if (!pulsing) nextPulse(); }
+  function climb(key) {  // edges by depth: covered-by upwards, then implements when a clause has no parent clause
+    const steps = []; let front = [key], seen = new Set([key]);
+    while (front.length) {
+      const step = [], next = [];
+      front.forEach(x => (up[x] || []).forEach(p => { const e = paths.get("k:" + p + ">" + x); if (e && !e.classList.contains("off")) step.push(e); if (!seen.has(p)) { seen.add(p); next.push(p); } }));
+      if (step.length) steps.push(step); front = next;
+    }
+    if (steps.length) return steps;
+    let cs = [key.split("#")[0]]; const cseen = new Set(cs);
+    while (cs.length) {
+      const step = [], next = [];
+      cs.forEach(c => (C[c] ? C[c].implements : []).forEach(p => { const e = paths.get("c:" + p + ">" + c); if (e) step.push(e); if (!cseen.has(p)) { cseen.add(p); next.push(p); } }));
+      if (step.length) steps.push(step); cs = next;
+    }
+    return steps;
+  }
+  function nextPulse() {
+    const item = queue.shift(); if (!item) { pulsing = false; return; }
+    pulsing = true;
+    const [key, kind] = item, steps = climb(key), layer = svg.querySelector("#gpulses"), DUR = 520;
+    const src = rowEl(key) || cards.get(key.split("#")[0]);
+    if (src) { src.classList.remove("ping"); void src.offsetWidth; src.classList.add("ping", kind); setTimeout(() => src.classList.remove("ping", kind), 1400); }
+    steps.forEach((step, i) => setTimeout(() => step.forEach(p => {
+      const len = p.getTotalLength(), dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      dot.setAttribute("r", 8); dot.setAttribute("class", "gpulse " + kind); layer.appendChild(dot);
+      p.classList.add("lit", kind);
+      const t0 = performance.now();
+      const step2 = t => { const k = Math.min(1, (t - t0) / DUR), pt = p.getPointAtLength(len * (1 - k)); dot.setAttribute("cx", pt.x); dot.setAttribute("cy", pt.y);
+        if (k < 1) requestAnimationFrame(step2); else { dot.remove(); setTimeout(() => p.classList.remove("lit", kind), 500); } };
+      requestAnimationFrame(step2);
+    }), 250 + i * DUR));
+    setTimeout(nextPulse, 250 + steps.length * DUR + 300);
+  }
+
+  // ------------------------------------------------------------------ pan/zoom
+  let tx = 0, ty = 0, sc = 1;
+  function apply() { world.style.transform = `translate(${tx}px,${ty}px) scale(${sc})`; }
+  const animate = () => { world.style.transition = "transform .35s cubic-bezier(0.22,1,0.36,1)"; apply(); setTimeout(() => world.style.transition = "", 360); };
+  function fit() { const r = view.getBoundingClientRect(); sc = Math.min(r.width / bounds.w, r.height / bounds.h, 1); tx = (r.width - bounds.w * sc) / 2; ty = 10; apply(); }
+  view.addEventListener("wheel", e => {
+    e.preventDefault(); const r = view.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+    const ns = Math.min(2.5, Math.max(.06, sc * Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0015))));
+    tx = mx - (mx - tx) * ns / sc; ty = my - (my - ty) * ns / sc; sc = ns; apply();
+  }, { passive: false });
+  let drag = null;
+  view.addEventListener("pointerdown", e => { if (e.button === 0) drag = { x: e.clientX, y: e.clientY, tx, ty, moved: false }; });
+  window.addEventListener("pointermove", e => {
+    if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return; drag.moved = true; view.classList.add("drag"); tx = drag.tx + dx; ty = drag.ty + dy; apply();
+  });
+  window.addEventListener("pointerup", e => {
+    const d = drag; drag = null; view.classList.remove("drag");
+    if (!d || d.moved || !(e.target instanceof Node) || !view.contains(e.target)) return;
+    const rd = e.target.closest("[data-read]");
+    if (rd) { if (panelC === rd.dataset.read) return closePanel(); openPanel(rd.dataset.read); return keepVisible(rd.dataset.read); }
+    const t = e.target.closest(".gcl,.gch,.gfar"); if (!t) return focus && setFocus(null);
+    if (t.dataset.k) selectClause(t.dataset.k); else toggleCard(t.dataset.c);
+  });
+  window.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || document.getElementById("gwrap").hidden) return;
+    if (panel.classList.contains("open")) closePanel(); else collapseAll();
+  });
+
+  // ------------------------------------------------------------------ api
+  load(window.CONTRACT_DATA);
+  window.__graph = {
+    show() { if (!built) { render(false); built = true; fit(); } },
+    focus(target) {  // explicit navigation (search, links, the boxes): open the card and the clause, then frame them
+      this.show(); const [c] = target.split("#"); if (!C[c]) return;
+      if (!isOpenCard(c)) [c, ...neighbours(c)].forEach(x => { if (!openBy.has(x)) openBy.set(x, new Set()); openBy.get(x).add(c); });
+      render(true); setFocus(K[target] ? { k: target } : { c }, false); setTimeout(frame, MOVE + 80);
+    },
+    fit: () => focus ? frame() : fit(),
+    collapse: collapseAll,
+    all(on) { showAll = on; if (built) render(true); },
+    reload(data) {
+      load(data);
+      if (focus && !(focus.k ? K[focus.k] : C[focus.c])) focus = null;
+      if (!built) return;
+      render(true);
+      if (panelC) { if (C[panelC]) openPanel(panelC); else closePanel(); }
+    },
+    pulse(key, kind) { if (built && !document.getElementById("gwrap").hidden && (K[key] || C[key])) pulse(key, kind || "flow"); },
+  };
+  window.__cf.show("graph");
+})();

@@ -59,7 +59,7 @@ A clause whose verification is missing is off-template (the lint already caught 
 For each conforming contract in scope:
 - **Implements**: it contradicts no clause of any contract it `implements` (every parent), and every clause of a contract that enforces contracts is covered by clauses of those contracts.
 - **Completeness (`ai-check`)**: read the enforced files and look for anything they do, expose, accept, return or refuse that no clause covers, or that the View does not show. For every clause the View cites (its own and its parents' enforced on it), judge that the View says what the contract does about it, not just names it; a bare citation is a gap. Name each gap. A contract made of headings and a few lines is a gap. Gaps are never code tickets: they go to `contract-refine`.
-- **Size**: the lint reports a contract that is too large; propose a new level.
+- **Size**: a `NOTE` of the lint about a large contract is not a discrepancy: the contract is conforming, check it like the others, and open no ticket for its size. For each note, judge the question in the README (**Large contracts**) — has it parts that are understood and changed independently? — and report your answer with its reason. A contract with `kept_whole` was already decided: raise it again only if it has gained an independent part.
 - **Notes**: terms used without explanation and missing from **Notes**.
 
 ## 6. Report and tickets
@@ -71,7 +71,7 @@ A gap (something the files do that no clause covers) has no clause to hang a tic
 Report:
 
 1. **Tickets** opened or reopened, and those the sweep changed.
-2. **For `contract-refine`**: off-template contracts (the lint output), gaps, oversized contracts, missing notes.
+2. **For `contract-refine`**: off-template contracts (the lint output), gaps, missing notes, and, for each large contract the lint noted, whether to split it or keep it whole.
 3. **Uncontracted zones**, each with the contract that should cover it (existing or new).
 4. A one-line summary from the tool: contracts conforming / total, files covered / total, clauses passed / failed / judged.
 

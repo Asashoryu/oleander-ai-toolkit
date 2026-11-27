@@ -31,7 +31,7 @@ Read:
 
 Propose, without writing anything yet:
 - **Graph**: the contracts as a list of IDs (names as in **Names**), each with its kind (root, intermediate, leaf), a one-line purpose, the contracts it `implements` and what it `enforces`: contracts for roots and intermediates, files for leaves (planned files for code that does not exist yet). Draw it as a `mermaid` diagram. Give a contract several parents where one set of requirements (security, quality) applies to many; write it once as its own contract. Group where a reader would want to study a part separately.
-- **New levels**: for every contract that has grown too large (see the README), the overview it keeps and the contracts that take the detail. When working bottom-up, the parents to add above existing leaves, to resolve orphans.
+- **New levels**: for every contract with parts that are understood and changed independently (see **Large contracts** in the README), the overview it keeps and the contracts that take the detail. Size alone is not a reason: a large contract with homogeneous pieces stays whole, and once the user confirms it you record why with `contract keep-whole`. When working bottom-up, the parents to add above existing leaves, to resolve orphans.
 - **Clauses**: for each contract, its main clauses (name and one line), each with the verification type from the closed list: `covered-by` (naming the covering clauses) for roots and intermediates, the other types for leaves. A clause that cannot be verified is reworded or dropped.
 - **Moves** (when reorganising): for each existing contract, whether it is kept, moved, merged, split or removed, and where each clause goes.
 - **Coverage**: every existing file in the contracted domain and the leaf contract that will enforce it.

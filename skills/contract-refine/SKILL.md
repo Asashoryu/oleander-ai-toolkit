@@ -34,7 +34,7 @@ Invoke the `mattpocock-skills:grilling` skill. Settle, for each contract involve
 - which clauses are added, reworded or removed, and how each is verified (type from the closed list)
 - that no grey zone remains: every responsibility, input, output, error and configuration at this level has a clause or is declared out of the contract
 - whether the contracts it enforces, and the ones that implement it, must change too (list them), and whether a clause shared by several contracts (security, quality) should be changed once in its own contract
-- whether the contract becomes too large and needs a new level, or the change is otherwise structural: then stop and say so
+- whether the contract gains a part that is understood and changed independently and so needs a new level, or the change is otherwise structural: then stop and say so. Growing is not enough (see **Large contracts** in the README): if the lint notes its size and its pieces are homogeneous, ask the user to keep it whole and record why with `contract-tools contract keep-whole`
 
 Work from the highest affected contract downwards, through every parent branch. Do not write until the user confirms.
 

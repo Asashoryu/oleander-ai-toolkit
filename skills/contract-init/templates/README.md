@@ -101,7 +101,7 @@ flowchart TD
 - **Level of abstraction** is not written anywhere: the lint computes it as the distance from the roots (the longest chain upwards) and shows it in `INDEX.md`.
 - **Navigation.** The lint writes, under the title of every contract, a block with its level, then one line each for the contracts it implements, the contracts or files it enforces and what verifies it, all as links, and it writes `contracts/INDEX.md` with the map, the levels and a table file → leaf contract. Never edit these by hand.
 - **Coverage.** Every file of the contracted domain that is not excluded must be enforced by at least one leaf contract. A file enforced by no leaf is an **uncontracted zone**.
-- **Large contracts.** When a contract grows too large to read in one go (roughly: more than ~300 lines, more than ~15 enforced files, or several parts a reader would want to study separately), it is split: it keeps the overview and new contracts take the detail. The split is always proposed and confirmed, never automatic.
+- **Large contracts.** Size alone never makes a contract wrong. The question is: **does it have parts that are understood and changed independently?** If it does, it is split: it keeps the overview and new contracts take the detail, whatever its size. If its pieces are homogeneous (the same rules, the same reason to change), it stays whole, however many they are: never invent a contract only to make another one shorter. Past ~300 lines or ~15 enforced entries the lint prints a `NOTE` that asks the question; the contract stays conforming and is checked as usual. When the answer is "keep it", `contract keep-whole <id> --reason "..."` writes `kept_whole: <reason>` in the header and the note stops. The split, or the decision to keep it whole, is always proposed and confirmed, never automatic.
 - **Built in either direction.** Top-down, a parent is written first and names the contracts it will enforce. Bottom-up, leaves are written from existing code or documents, and parents are added above them later; until then the lint reports them as orphans.
 
 ## Contract format
@@ -245,7 +245,7 @@ A clause with no verification row, or whose file is missing, is a discrepancy.
 | Verification | a clause has no row or more than one, a row has no clause, the type is not in the list, the file does not exist, `covered-by` is used on a leaf or names a clause that is not in an enforced contract |
 | Stale files | a file in `<tests folder>/<contract id>/` that no Verification row cites |
 | References | a markdown link to a file or heading that does not exist; a path in backticks that does not exist; a `<contract id>#<clause>` that does not exist; a `file:line` whose line is past the end of the file. Code blocks are not checked. |
-| Size | a contract over 300 lines or over 15 enforced entries: propose a new level |
+| Size (`NOTE`, never a failure) | a contract over 300 lines or over 15 enforced entries with no `kept_whole`: ask whether it has independent parts (see **Large contracts**) |
 | Coverage | a file of the **Contracted domain** (not **Excluded**) that no leaf contract enforces, printed as `ZONE` |
 | Quotes | a `quote` block (see **Quotes and position**) whose clause does not exist, whose path does not exist, or whose text is not the clause's text |
 | Tickets | see **Ticket format** |
@@ -263,6 +263,7 @@ One script, `contract-tools.py` in the tests folder, run from the project root. 
 | `lint` | The checks above; regenerates links blocks and `INDEX.md` |
 | `verify [--contract ID]` | Runs every scripted verification; `ai-check` and `covered-by` are reported as `JUDGE`, a stub as `FAIL` |
 | `contract new <id> --name N --implements a,b --enforces x` | Refuses an ID that is not the name's; creates a skeleton with `_to be written_` sections and writes the other side of each edge |
+| `contract keep-whole <id> --reason R \| --remove` | Records in the header (`kept_whole`) why a large contract is not split, or drops that decision |
 | `contract rename <old> <new> [--name N]` | Renames the file and the tests folder, and every reference in contracts and tickets; sets `name` and the title to match the new ID (`--name` chooses the words; `<new>` equal to `<old>` changes only the name) |
 | `edge add\|remove <parent> <child>` | Writes `enforces` on the parent and `implements` on the child |
 | `files add\|remove <contract> <path>...` | Edits the `enforces` of a leaf |

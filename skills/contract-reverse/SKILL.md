@@ -13,7 +13,7 @@ While the flow is active, your replies and reports use the format of `contract-f
 
 Read the workspace `README.md` (find it through the `Contract-flow workspace:` line in `CLAUDE.md`/`AGENTS.md`). Its **Names**, **Contract graph**, **Contract format** (with **Verification** and **Lint**) sections are binding. If there is no workspace, say so and stop.
 
-The input is a list of sources given by the invoker or the user: code files or folders, documents (existing documentation can be copied or adapted as the base), or other contracts. If the list is empty, ask for it. If it is too large for one readable contract, propose how to split it into several and run once per part.
+The input is a list of sources given by the invoker or the user: code files or folders, documents (existing documentation can be copied or adapted as the base), or other contracts. If the list is empty, ask for it. If it has parts that are understood and changed independently, propose how to split it into several and run once per part; many homogeneous pieces stay in one contract (see **Large contracts** in the README).
 
 ## Quotes
 

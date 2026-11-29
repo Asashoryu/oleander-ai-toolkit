@@ -66,10 +66,10 @@
     const c = C[id];
     let h = `<div class="bb"><p class="purpose">${esc(plain(c.purpose))}</p>`;
     if (c.implements.length) h += `<p class="links">implementa ${c.implements.map(p => chip("up", p, p, C[p] ? C[p].name : "")).join("")}</p>`;
+    if (c.files.length) h += `<h3>File che governa</h3><div class="files">${c.files.map(f => `<span>${esc(f)}</span>`).join("")}</div>`;
     h += `<h3>Come funziona</h3><div class="md">${md(c.view)}</div>`;
     h += `<h3>Clausole · ${c.clauses.length}</h3><div class="clauses">${c.clauses.map(k => clauseHTML(k)).join("")}</div>`;
     if (c.notes) h += `<h3>Note</h3><div class="md">${md(c.notes)}</div>`;
-    if (c.files.length) h += `<h3>File che governa</h3><div class="files">${c.files.map(f => `<span>${esc(f)}</span>`).join("")}</div>`;
     const ts = tByC[id] || [];
     if (ts.length) h += `<h3>Ticket · ${ts.filter(isOpen).length} aperti su ${ts.length}</h3><div class="tkts">${ts.sort((a, b) => isOpen(b) - isOpen(a)).map(ticketHTML).join("")}</div>`;
     if (c.children.length) h += `<h3>Contratti figli · ${c.children.length}</h3><div class="kids">${c.children.map(ch => boxHTML(ch, path + "/" + ch, id)).join("")}</div>`;
@@ -84,7 +84,7 @@
     const row = (label, xs) => xs.length ? `<span>${label}</span>${xs.join("")}` : "";
     const links = [row("coperta da", dn), row("copre", upc), row("enforced on", on), row("citata in", cited), row("ticket", tk)].filter(Boolean);
     return `<div class="cl" data-k="${esc(k.key)}"><span class="cn">${esc(k.name)}</span><span class="ct">${esc(k.text)}</span>
-      <span class="cv"><span class="vt ${esc(k.type)}">${esc(k.type)}</span><small>${esc(k.proves)}</small>${k.file ? `<span class="vf">${esc(k.file)}</span>` : ""}</span>
+      <span class="cv"><span class="vt ${esc(k.type)}">${esc(k.type)}</span>${k.file ? `<span class="vf">${esc(k.file)}</span>` : ""}</span>
       ${links.length ? `<div class="links">${links.join(" · ")}</div>` : ""}</div>`;
   }
   const ticketHTML = t => `<div class="tkt ${esc(t.status)}" data-t="${esc(t.id)}"><b>${esc(t.title)}</b>
@@ -143,11 +143,12 @@
   }
 
   document.addEventListener("click", e => {
-    const inPanel = e.target.closest("#gpanel");  // the graph's side panel: links move the graph's focus
-    if (inPanel) {
-      const a = e.target.closest(".md a"), g = e.target.closest("[data-go]");
-      if (a) { e.preventDefault(); const cid = contractOf(a.getAttribute("href")); const m = /([a-z0-9_]+#[a-z0-9_]+)/.exec(a.textContent); if (cid) window.__graph.focus(m && K[m[1]] ? m[1] : cid); return; }
-      if (g) return window.__graph.focus(g.dataset.go);
+    if (e.target.closest("#gpanel")) {  // the graph's reader: links change the contract being read
+      const gr = e.target.closest("[data-graph]"); if (gr) return window.__graph.focus(gr.dataset.graph);
+      const a = e.target.closest(".md a");
+      if (a) { e.preventDefault(); const cid = contractOf(a.getAttribute("href")); const m = /([a-z0-9_]+#[a-z0-9_]+)/.exec(a.textContent); if (cid) window.__graph.read(m && K[m[1]] ? m[1] : cid); return; }
+      const g = e.target.closest("[data-go]"); if (g) return window.__graph.read(g.dataset.go);
+      const child = e.target.closest(".bh"); if (child) return window.__graph.read(child.parentElement.dataset.id);
     }
     const a = e.target.closest("a");
     if (a && a.closest(".md")) {

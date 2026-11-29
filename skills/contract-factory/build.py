@@ -5,13 +5,15 @@
     python3 -I build.py serve [--root PROJECT] [--port 8765] [--open]            live page, follows the workspace
 
 Without --data it runs `contract-tools export` (the copy shipped with contract-init) in the project root.
-`serve` listens on 127.0.0.1 only. It watches the workspace (contracts, tickets, flow.json, scope.txt) once a second,
+`serve` listens on 127.0.0.1 only (access.py says who is answered: `password` sets one, `--tailscale` also answers
+the owner through `tailscale serve`). It watches the workspace (contracts, tickets, flow.json, scope.txt) once a second,
 runs the export again when a file changes, and pushes the new data to every open page (Server-Sent Events).
 It reads the workspace and never writes to it. `--control` adds a bar that sends messages and keys to an agent
 running in herdr (control.py, herdr.py). Standard library only.
 """
 import argparse
 import datetime
+import getpass
 import hashlib
 import json
 import mimetypes
@@ -31,6 +33,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.append(str(HERE))  # -I leaves the script's folder out; last, so it shadows nothing
 import claude_sessions  # noqa: E402
+import access  # noqa: E402
 import control  # noqa: E402
 from herdr import AdapterError, Herdr  # noqa: E402
 
@@ -705,17 +708,50 @@ def handler(live):
         def log_message(self, *a):
             pass
 
-        def direct(self):
-            """From this computer, not through a proxy or another host name: what the past of a session asks."""
-            names = {k.lower() for k in self.headers.keys()}
-            port = self.server.server_address[1]
-            return (self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
-                    and not names & set(control.PROXY) and not any(n.startswith("tailscale-") for n in names))
+        def answer(self, status, body, kind="application/json; charset=utf-8", extra=()):
+            body = body if isinstance(body, bytes) else (body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)).encode("utf-8", "replace")
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            for name, value in extra:
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def admitted(self):
+            """Every GET passes here: where it comes from, then the session. Without one the page is the password's."""
+            try:
+                live.access.where(self.headers)
+                live.access.require(self.headers)
+                return True
+            except access.Refused as e:
+                if e.status == 401 and self.path.split("?")[0] in ("/", "/index.html"):
+                    body, policy = access.login_page()
+                    self.answer(401, body, "text/html; charset=utf-8",
+                                (("Content-Security-Policy", policy), ("Referrer-Policy", "no-referrer")))
+                else:
+                    self.answer(e.status, e.body)
+                return False
+
+        def login(self):
+            try:
+                size = int(self.headers.get("Content-Length") or 0)
+                if not 0 < size <= access.MAX_LOGIN_BODY or not (self.headers.get("Content-Type") or "").startswith("application/json"):
+                    raise access.Refused(400, "json", "richiesta non valida")
+                try:
+                    given = json.loads(self.rfile.read(size))["password"]
+                except (ValueError, KeyError, TypeError):
+                    raise access.Refused(400, "json", "richiesta non valida") from None
+                cookie = live.access.login(self.headers, given)
+            except access.Refused as e:
+                return self.answer(e.status, e.body)
+            except ValueError:
+                return self.answer(400, {"error": "json", "message": "richiesta non valida"})
+            self.answer(200, {"ok": True}, extra=(("Set-Cookie", cookie),))
 
         def history(self):
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
-            if not self.direct():
-                return self.send_error(403)
             try:
                 until = int(q["until"][0]) if "until" in q else None
                 n = max(1, min(int(q.get("n", ["5"])[0]), 50))
@@ -733,6 +769,11 @@ def handler(live):
             self.wfile.write(body)
 
         def do_GET(self):
+            if not self.admitted():
+                return
+            if self.path.split("?")[0] == "/session":
+                self.send_response(204)
+                return self.end_headers()
             if self.path.split("?")[0] == "/history":
                 return self.history()
             if self.path.split("?")[0] in ("/", "/index.html"):
@@ -781,6 +822,8 @@ def handler(live):
                 self.send_error(404)
 
         def do_POST(self):
+            if self.path == "/login":
+                return self.login()
             if not (live.control and self.path.startswith("/control/")):
                 return self.send_error(404)
             status, answer = live.control.handle(self.path, self.headers, self.rfile.read)
@@ -796,7 +839,12 @@ def handler(live):
 
 def serve(a):
     root = Path(a.root).resolve()
+    password = access.load_password()
+    if (a.control or a.tailscale) and not password:
+        flag = "--control" if a.control else "--tailscale"
+        raise SystemExit(f"{flag} needs a password: set one with `python3 -I {Path(__file__).resolve()} password`")
     live = Live(root)
+    live.access = access.Access(a.port, password, access.tailnet() if a.tailscale else None)
     threading.Thread(target=live.watch, daemon=True).start()
     if a.agents:
         live.agents = True
@@ -810,7 +858,7 @@ def serve(a):
     if a.control:
         try:
             adapter = ADAPTERS[a.control]()
-            live.control = control.Control(adapter, root, a.port, a.pane)
+            live.control = control.Control(adapter, root, live.access, a.pane)
             if live.follower:
                 live.control.linker = linker(adapter, live.follower)
         except AdapterError as e:
@@ -819,9 +867,13 @@ def serve(a):
     srv.daemon_threads = True
     url = f"http://127.0.0.1:{a.port}/"
     if live.control:
-        url += f"#key={live.control.key}"
-        print(f"control bar on, through {a.control}: this address can command the agent, do not share or publish it",
-              flush=True)
+        print(f"control bar on, through {a.control}: who knows the password can command the agent", flush=True)
+    if password:
+        print("password required (change it with `build.py password`, then restart)", flush=True)
+    if a.tailscale:
+        print(f"open to your Tailscale account as {live.access.tail['name']}, on any port of `tailscale serve`, for example:\n"
+              f"    tailscale serve --bg --https=8443 {url.rstrip('/')}\n"
+              f"    then https://{live.access.tail['name']}:8443/   (to close it: tailscale serve --https=8443 off)", flush=True)
     print(f"contract-factory live on {url} · watching {live.ws} · Ctrl-C to stop", flush=True)
     if a.open:
         webbrowser.open(url)
@@ -831,9 +883,24 @@ def serve(a):
         pass
 
 
+def set_password():
+    """Ask for the password (or read it from standard input) and keep its hash."""
+    if sys.stdin.isatty():
+        first = getpass.getpass("new password: ")
+        if getpass.getpass("again: ") != first:
+            raise SystemExit("the two do not match: nothing changed")
+    else:
+        first = sys.stdin.readline().rstrip("\r\n")
+    try:
+        access.save_password(first)
+    except ValueError as e:
+        raise SystemExit(f"password not saved: {e}")
+    print(f"password saved in {access.PASSWORD_FILE}; restart the server to use it")
+
+
 def main():
     ap = argparse.ArgumentParser(prog="contract-factory")
-    ap.add_argument("cmd", nargs="?", choices=["build", "serve"], default="build")
+    ap.add_argument("cmd", nargs="?", choices=["build", "serve", "password"], default="build")
     ap.add_argument("--root", default=".")
     ap.add_argument("--data")
     ap.add_argument("--out")
@@ -844,12 +911,16 @@ def main():
                          + ", ".join(characters()) + " (default lupin)")
     ap.add_argument("--control", nargs="?", const="herdr", choices=list(ADAPTERS), metavar="TERMINAL",
                     help="experimental: send messages and keys from the page to an agent of the project (default herdr)")
+    ap.add_argument("--tailscale", action="store_true",
+                    help="with serve, also answer your Tailscale account through `tailscale serve` (needs a password)")
     ap.add_argument("--pane", help="with --control, the only pane that can be commanded (default: any agent in the project)")
     a = ap.parse_args()
     if a.pane and not a.control:
         ap.error("--pane needs --control")
     if a.cmd == "serve":
         return serve(a)
+    if a.cmd == "password":
+        return set_password()
     if not a.out:
         ap.error("--out is required to build a snapshot")
     data = Path(a.data).read_text(encoding="utf-8") if a.data else export(Path(a.root).resolve())

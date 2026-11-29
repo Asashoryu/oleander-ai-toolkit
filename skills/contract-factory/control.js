@@ -4,21 +4,6 @@
 (function () {
   if (!window.CF_CONTROL) return;
 
-  // ------------------------------------------------------------------ key: comes with the printed address, never in the page
-  let key = "";
-  function takeKey() {
-    const m = /[#&]key=([\w-]+)/.exec(location.hash);
-    if (m) {
-      key = m[1];
-      try { sessionStorage.setItem("cf-key", key); } catch {}
-      history.replaceState(history.state, "", location.pathname + location.search);  // keep it out of the address bar
-    } else if (!key) {
-      try { key = sessionStorage.getItem("cf-key") || ""; } catch {}
-    }
-    return !!m;
-  }
-  takeKey();
-
   // ------------------------------------------------------------------ elements, held by reference
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
   const button = (text, cls, title, click) => { const b = el("button", cls, text); b.type = "button"; if (title) b.title = title; b.onclick = click; return b; };
@@ -287,18 +272,18 @@
   async function call(route, body) {
     let r, data;
     try {
-      r = await fetch("control/" + route, { method: "POST", headers: { "Content-Type": "application/json", "X-CF-Key": key }, body: JSON.stringify(body) });
+      r = await fetch("control/" + route, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       data = await r.json();
     } catch {
       throw Object.assign(new Error("il server non risponde"), { lost: true });
     }
+    if (r.status === 401) location.reload();  // the server restarted or the session ended: the password again
     if (!r.ok) throw Object.assign(new Error(data.message || "errore " + r.status), data);
     return data;
   }
 
   async function poll() {
     clearTimeout(timer);
-    if (!key) { offline = "chiave mancante: apri il link stampato all'avvio del server"; say(offline, true); draw(); return; }
     const turn = ++asking, wanted = chosen;
     try {
       const st = await call("state", { id: wanted, screen: screenOpen && isOpen });
@@ -329,7 +314,7 @@
   }
   function schedule() {
     clearTimeout(timer);
-    if (document.hidden || !key) return;
+    if (document.hidden) return;
     const s = current(), quick = isOpen && (screenOpen || (s && s.status === "blocked"));
     timer = setTimeout(poll, offline ? 5000 : quick ? 1200 : 3000);
   }
@@ -379,7 +364,6 @@
     e.preventDefault();
     userOpen(!isOpen);
   });
-  window.addEventListener("hashchange", () => { if (takeKey()) { offline = ""; say(""); poll(); } });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); else clearTimeout(timer); });
 
   draw();  // hides the terminal box before the first opening can show it

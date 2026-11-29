@@ -1,8 +1,8 @@
 // contract-factory graph view: contracts as a tree (each under its main parent), clause rows, covered-by edges from clause to clause.
 // Small cards by default; a click opens a card and the cards bound to it (clause rows), a click on a clause opens its text; broken chains,
-// flowing edges on the focused and the agent's chain, agent pulses, a side panel with the whole contract,
+// flowing edges on the focused and the agent's chain, agent pulses, a reader with the whole contract,
 // and smooth moves when live data changes.
-// Sections: index, layout, cards, edges, broken chains, focus, panel, pulses, pan/zoom, api.
+// Sections: index, layout, cards, edges, broken chains, focus, reader, pulses, pan/zoom, api.
 (function () {
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   // GAP_X between subtrees, GAP_Y between a level and the next; leaf children from STACK_FROM up are stacked in
@@ -146,7 +146,6 @@
     layout();
     syncEdges(animate);
     applyFocus();
-    if (typeof markRead === "function") markRead();
     if (animate) { trackEdges(MOVE + 60); setTimeout(() => world.classList.remove("moving"), MOVE + 60); }
     document.dispatchEvent(new CustomEvent("cf:rendered"));
   }
@@ -258,14 +257,14 @@
       const a = p.dataset.a, b = p.dataset.b;
       if (inDn.has(a) && dn.has(b)) p.classList.add("dn", "flow"); else if (upc.has(a) && inUp.has(b)) p.classList.add("upc", "flow");
     });
-    info.innerHTML = focus.k ? `<b>${esc(focus.k)}</b><span>${esc(K[focus.k].text)}</span><small>${dn.size} clausole sotto · ${upc.size} sopra${broken[focus.k] ? " · ⚠ catena con ticket aperto" : ""} · Esc per uscire</small>`
+    info.innerHTML = focus.k ? `<b>${esc(focus.k)}</b><span>${esc(K[focus.k].text)}</span><small>${dn.size} clausole sotto · ${upc.size} sopra${broken[focus.k] ? " · ⚠ catena con ticket aperto" : ""} · Esc per uscire</small><button class="gread" data-clause="${esc(focus.k)}">leggi nel contratto →</button>`
       : `<b>${esc(C[focus.c].name)}</b><small>${C[focus.c].clauses.length} clausole · Esc per uscire</small>`;
   }
   function frame() {
     const els = [...cards.values()].filter(e => !e.classList.contains("dim")); if (!els.length) return fit();
     const x0 = Math.min(...els.map(e => e._x)), y0 = Math.min(...els.map(e => e._y));
     const x1 = Math.max(...els.map(e => e._x + e.offsetWidth)), y1 = Math.max(...els.map(e => e._y + e.offsetHeight));
-    const r = view.getBoundingClientRect(), free = r.width - (panel.classList.contains("open") ? panel.offsetWidth : 0), m = 50;
+    const r = view.getBoundingClientRect(), free = r.width, m = 50;
     sc = Math.min(1.05, (free - 2 * m) / (x1 - x0), (r.height - 2 * m) / (y1 - y0));
     tx = m + (free - 2 * m - (x1 - x0) * sc) / 2 - x0 * sc; ty = m + (r.height - 2 * m - (y1 - y0) * sc) / 2 - y0 * sc; animate();
   }
@@ -297,47 +296,68 @@
   }
   function collapseAll() { const keep = focus && (focus.k ? K[focus.k].contract : focus.c); openBy.clear(); focus = null; rerender(keep); }
 
-  // ------------------------------------------------------------------ panel: the whole contract, drawn like the boxes
-  const panel = document.getElementById("gpanel");
-  let panelC = null;
+  // ------------------------------------------------------------------ reader: the whole contract on a sheet over the graph,
+  // with an index of its sections. Links inside it move the reader only, so closing it leaves the graph as it was.
+  const panel = document.getElementById("gpanel"), scrim = document.getElementById("gscrim");
+  const trail = [];  // the contracts read before this one, with where each was scrolled
+  let panelC = null, sections = [], pinned = null;
+  const page = () => panel.querySelector(".gpc");
+  const topOf = el => el.getBoundingClientRect().top - page().getBoundingClientRect().top + page().scrollTop;
   function openPanel(id, clause) {
-    const same = panelC === id, top = panel.scrollTop;
+    const same = panelC === id && panel.classList.contains("open"), top = same ? page().scrollTop : 0;
     panelC = id;
-    panel.innerHTML = `<div class="gph"><span class="kind ${C[id].root ? "root" : C[id].leaf ? "leaf" : "mid"}">${C[id].root ? "radice" : C[id].leaf ? "foglia" : "intermedio"}</span>
-      <b>${esc(C[id].name)}</b><span class="gid">${esc(id)}</span><button class="gread" data-read="${esc(id)}">scatole →</button><span class="x" data-close>×</span></div>` + window.__cf.body(id);
-    window.__cf.diagrams(panel);
-    panel.classList.add("open");
-    if (same) panel.scrollTop = top;
-    const row = clause && panel.querySelector(`.cl[data-k="${CSS.escape(clause)}"]`);
-    if (row && !same) { row.scrollIntoView({ block: "center" }); row.classList.add("flash"); }
-    markRead();
+    const c = C[id], back = trail[trail.length - 1];
+    const ups = c.implements.filter(p => C[p]).map(p => `<button class="gup" data-go="${esc(p)}" title="contratto padre">↑ ${esc(C[p].name)}</button>`).join("");
+    panel.innerHTML = `<div class="gph"><div class="gcrumbs">${back && C[back.id] ? `<button class="gup back" data-back title="torna al contratto di prima">← ${esc(C[back.id].name)}</button>` : ""}${ups}</div>
+        <span class="kind ${c.root ? "root" : c.leaf ? "leaf" : "mid"}">${c.root ? "radice" : c.leaf ? "foglia" : "intermedio"}</span><b>${esc(c.name)}</b><span class="gid">${esc(id)}</span>
+        <span class="gact"><button class="gread" data-tograph title="chiudi e inquadra il contratto nel grafo">grafo ◎</button><button class="gread" data-read="${esc(id)}">scatole →</button></span>
+        <button class="gx" data-close title="chiudi (Esc)" aria-label="chiudi">×</button></div>
+      <div class="gpb"><nav class="gtoc" aria-label="sezioni del contratto"></nav><div class="gpc" tabindex="-1">${window.__cf.body(id)}</div></div>`;
+    const content = page();
+    window.__cf.diagrams(content);
+    sections = [["Sintesi", content.querySelector(".purpose")], ...[...content.querySelectorAll(".bb > h3")].map(h => [h.textContent, h])];
+    panel.querySelector(".gtoc").innerHTML = sections.map((s, i) => `<button data-toc="${i}">${esc(s[0])}</button>`).join("");
+    content.addEventListener("scroll", spy, { passive: true });
+    ["wheel", "pointerdown", "keydown"].forEach(t => content.addEventListener(t, () => pinned = null, { passive: true }));
+    panel.classList.add("open"); scrim.classList.add("open");
+    pinned = null;
+    const row = clause && content.querySelector(`.cl[data-k="${CSS.escape(clause)}"]`);
+    if (row) { content.scrollTop = topOf(row) - 60; row.classList.add("flash"); }
+    else content.scrollTop = top;
+    spy();
+    if (!same) content.focus({ preventScroll: true });  // arrows and page keys scroll the contract
     document.dispatchEvent(new CustomEvent("cf:rendered"));
   }
-  function keepVisible(id) {  // slide the graph so the card stays in the part of the view the panel leaves free
-    const el = cards.get(id); if (!el) return;
-    const v = view.getBoundingClientRect(), r = el.getBoundingClientRect(), m = 30;
-    const right = v.right - panel.offsetWidth - m, left = v.left + m;
-    let dx = 0;
-    if (r.right > right) dx = right - r.right;
-    if (r.left + dx < left) dx = left - r.left;
-    if (r.width > right - left) dx = left - r.left;  // wider than the free part: keep its left edge in view
-    // vertically: below the box at the top left, and high enough that its clauses are not under the legend
-    const info = document.getElementById("ginfo"), ib = info.offsetHeight ? info.getBoundingClientRect().bottom : v.top + 60;
-    let dy = 0;
-    if (r.top < ib + 12 || r.top > v.bottom - 280) dy = ib + 20 - r.top;
-    if (dx || dy) { tx += dx; ty += dy; animate(); }
+  function spy() {  // mark in the index the section being read; a clicked entry stays marked until the user scrolls
+    const content = page(); if (!content) return;
+    let now = 0;
+    sections.forEach((s, i) => { if (topOf(s[1]) <= content.scrollTop + 90) now = i; });
+    if (content.scrollTop > 0 && content.scrollTop + content.clientHeight >= content.scrollHeight - 4) now = sections.length - 1;
+    if (pinned !== null) now = pinned;
+    panel.querySelectorAll("[data-toc]").forEach(b => b.classList.toggle("on", +b.dataset.toc === now));
   }
-  function closePanel() { panelC = null; panel.classList.remove("open"); markRead(); }
-  function markRead() {  // the button of the card whose contract is in the panel closes it
-    world.querySelectorAll(".gcard [data-read]").forEach(b => {
-      const on = b.dataset.read === panelC;
-      b.classList.toggle("on", on); b.textContent = on ? "chiudi ×" : "leggi →";
-      b.title = on ? "chiudi il pannello" : "leggi il contratto";
-    });
+  function read(target) {  // follow a link to a contract or a clause without leaving the reader
+    const [id, clause] = target.split("#"); if (!C[id]) return;
+    const open = panel.classList.contains("open");
+    if (open && id !== panelC) trail.push({ id: panelC, top: page().scrollTop });
+    openPanel(id, clause && K[target] ? target : null);
   }
+  function goBack() {
+    const was = trail.pop(); if (!was || !C[was.id]) return;
+    openPanel(was.id); page().scrollTop = was.top; spy();
+  }
+  function closePanel() { panelC = null; trail.length = 0; panel.classList.remove("open"); scrim.classList.remove("open"); }
+  scrim.addEventListener("click", closePanel);
   panel.addEventListener("click", e => {
     if (e.target.closest("[data-close]")) return closePanel();
-    const rd = e.target.closest("[data-read]"); if (rd) return window.__cf.show("boxes", rd.dataset.read);
+    if (e.target.closest("[data-back]")) return goBack();
+    if (e.target.closest("[data-tograph]")) return window.__graph.focus(panelC);
+    const toc = e.target.closest("[data-toc]");
+    if (toc) { const i = +toc.dataset.toc; page().scrollTo({ top: i ? topOf(sections[i][1]) - 14 : 0, behavior: "smooth" }); pinned = i; return spy(); }
+    const rd = e.target.closest("[data-read]"); if (rd) { const id = rd.dataset.read; closePanel(); window.__cf.show("boxes", id); }
+  });
+  document.getElementById("ginfo").addEventListener("click", e => {
+    const b = e.target.closest("[data-clause]"); if (b) { trail.length = 0; openPanel(b.dataset.clause.split("#")[0], b.dataset.clause); }
   });
 
   // ------------------------------------------------------------------ pulses: a dot climbs from a clause to the roots
@@ -404,7 +424,7 @@
     const d = drag; drag = null; view.classList.remove("drag");
     if (!d || d.moved || !(e.target instanceof Node) || !view.contains(e.target)) return;
     const rd = e.target.closest("[data-read]");
-    if (rd) { if (panelC === rd.dataset.read) return closePanel(); openPanel(rd.dataset.read); return keepVisible(rd.dataset.read); }
+    if (rd) { trail.length = 0; return openPanel(rd.dataset.read); }
     const t = e.target.closest(".gcl,.gch,.gfar"); if (!t) return focus && setFocus(null);
     if (t.dataset.k) selectClause(t.dataset.k); else toggleCard(t.dataset.c);
   });
@@ -419,11 +439,13 @@
     show() { if (!built) { render(false); built = true; fit(); } },
     focus(target) {  // explicit navigation (search, links, the boxes): open the card and the clause, then frame them
       this.show(); const [c] = target.split("#"); if (!C[c]) return;
+      closePanel();
       if (!isOpenCard(c)) [c, ...neighbours(c)].forEach(x => { if (!openBy.has(x)) openBy.set(x, new Set()); openBy.get(x).add(c); });
       render(true); setFocus(K[target] ? { k: target } : { c }, false); setTimeout(frame, MOVE + 80);
     },
     fit: () => focus ? frame() : fit(),
     collapse: collapseAll,
+    read,
     all(on) { showAll = on; if (built) render(true); },
     reload(data) {
       load(data);

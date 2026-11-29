@@ -1,32 +1,24 @@
-"""The control bar (`serve --control`): who may send, to which agent, and what.
+"""The control bar (`serve --control`): which agent may be commanded, and what may be sent.
 
-Whoever passes these checks can make the agent act and approve its permissions, so every request must:
-come straight from this computer (Host 127.0.0.1 or localhost, no proxy header), come from the page itself
-(Origin), and carry the key made at this start and printed with the address. The key is never in the page.
+Whoever gets this far can make the agent act and approve its permissions, so every request must pass access.py
+(this computer or the owner's Tailscale account, and the password), come from the page itself (Origin) and be JSON.
 Targets are only the agents working in the project folder (or the one of --pane). A key, or text written
 without submitting, is sent only if the screen is still the one the user saw (Esc is always sent).
 Terminal-specific code lives in the adapter (herdr.py).
 """
 import hashlib
-import hmac
 import json
 import re
-import secrets
 import threading
 from pathlib import Path
+
+from access import Refused
 
 # keys the page may send; the single characters answer menus and are written as text
 KEYS = ("up", "down", "left", "right", "enter", "esc", "tab", "shift+tab", "space", "backspace")
 CHARS = "123456789yn"
 MAX_TEXT, MAX_BODY = 8000, 64_000
-PROXY = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "via")
 CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
-
-
-class Refused(Exception):
-    def __init__(self, status, code, message, extra=None):
-        super().__init__(message)
-        self.status, self.body = status, {"error": code, "message": message, **(extra or {})}
 
 
 def csp(nonce):
@@ -59,10 +51,10 @@ def digest(screen):
 
 
 class Control:
-    def __init__(self, adapter, root, port, pane=None):
-        self.adapter, self.root = adapter, Path(root).resolve()
-        self.key = secrets.token_urlsafe(24)
-        self.hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+    def __init__(self, adapter, root, access, pane=None):
+        if not access.password:
+            raise ValueError("the control needs a password")
+        self.adapter, self.root, self.access = adapter, Path(root).resolve(), access
         self.lock = threading.Lock()  # one check-and-send at a time
         self.linker = None  # (session, all sessions) -> id of its conversation as the page's events carry it, or None
         self.only = None
@@ -74,16 +66,11 @@ class Control:
 
     # ------------------------------------------------------------------ who may ask
     def check(self, headers):
-        names = {k.lower() for k in headers.keys()}
-        if headers.get("Host") not in self.hosts or names & set(PROXY) or any(n.startswith("tailscale-") for n in names):
-            raise Refused(403, "remote", "l'invio funziona solo da 127.0.0.1, senza proxy")
-        if headers.get("Origin") != "http://" + headers.get("Host"):
-            raise Refused(403, "origin", "richiesta non partita da questa pagina")
+        _, public = self.access.where(headers)
+        self.access.same_origin(headers, public)
         if not (headers.get("Content-Type") or "").startswith("application/json"):
             raise Refused(415, "type", "serve application/json")
-        given = (headers.get("X-CF-Key") or "").encode("utf-8")
-        if not hmac.compare_digest(given, self.key.encode("utf-8")):
-            raise Refused(403, "key", "chiave mancante o scaduta: apri il link stampato all'avvio del server")
+        self.access.require(headers)
 
     # ------------------------------------------------------------------ to whom
     def inside(self, folder):

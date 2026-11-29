@@ -1,5 +1,5 @@
 // contract-factory live mode: follows the workspace through the local server (`build.py serve`) and shows what changes.
-// Sections: state, diff, decorate, feed and toasts, flow band, connection.
+// Sections: state, diff, decorate, feed and toasts, connection.
 (function () {
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -87,20 +87,6 @@
     if (e.target.closest("#feedbtn")) $("#feed").classList.toggle("open");
   });
 
-  // ------------------------------------------------------------------ flow band
-  function band() {
-    const f = prev.flow, el = $("#flowband");
-    el.hidden = !f;
-    if (!f) return;
-    const pct = f.of ? Math.round(100 * f.step / f.of) : 0;
-    el.innerHTML = `<span class="spin"></span><b>${esc(f.flow)}</b>
-      ${f.step ? `<span>passo ${f.step}${f.of ? "/" + f.of : ""} · ${esc(f.title)}</span>` : ""}
-      ${f.contract ? `<span class="chip" data-go="${esc(f.contract)}">${esc(f.contract)}</span>` : ""}
-      ${f.ticket ? `<span class="chip tk">${esc(f.ticket)}</span>` : ""}
-      ${f.of ? `<span class="prog"><i style="width:${pct}%"></i></span>` : ""}`;
-  }
-  $("#flowband").addEventListener("click", e => { const g = e.target.closest("[data-go]"); if (g) window.__cf.show(document.body.dataset.mode || "boxes", g.dataset.go); });
-
   // ------------------------------------------------------------------ connection
   function apply(next) {
     const ev = diff(prev, next), now = Date.now();
@@ -108,7 +94,7 @@
     prev = next;
     window.__cf.reload(next);
     window.__graph.reload(next);
-    band(); decorate();
+    decorate();
     ev.forEach(push);
     // a pulse climbs from what the agent touched: red when a ticket opens, green when it is resolved, yellow otherwise
     ev.forEach(e => { const key = e.k || e.c; if (key) window.__graph.pulse(key, e.bad ? "bad" : e.kind === "ok" ? "ok" : "flow"); });
@@ -125,9 +111,12 @@
       dot.className = "live on";
     });
     es.addEventListener("agent", m => agentSay(JSON.parse(m.data)));
-    es.onerror = () => { dot.className = "live off"; };
+    es.onerror = () => {
+      dot.className = "live off";
+      fetch("session").then(r => { if (r.status === 401) location.reload(); }).catch(() => {});  // restarted: the password again
+    };
   }
-  if (window.CF_LIVE) { dot.hidden = false; $("#feedbtn").hidden = false; band(); decorate(); connect(); }
+  if (window.CF_LIVE) { dot.hidden = false; $("#feedbtn").hidden = false; decorate(); connect(); }
   // ---- agent (experimental): one chibi for every Claude Code session, with a speech bubble
   const CHIBI = `<svg viewBox="0 0 120 150" aria-hidden="true">
     <g class="ch-bar"><rect class="bo" x="24" y="2" width="72" height="7" rx="3.5"/><rect class="bf" x="25.5" y="3.5" width="69" height="4" rx="2"/></g>

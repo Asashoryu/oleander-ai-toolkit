@@ -158,6 +158,8 @@ body[data-mode="graph"] #collapse { display: none; }
 .gmore { padding: 3px 11px 8px; font: 11px var(--mono); color: var(--text-3); }
 path.ge { fill: none; stroke: var(--ink); stroke-width: 1.6; opacity: .35; }
 path.gk { fill: none; stroke: var(--text-3); stroke-width: 2.5; stroke-dasharray: 1 7; stroke-linecap: round; opacity: .45; }
+/* dragging moves the graph: it must not select the text it passes over (the reader stays selectable) */
+#gview, #gbar, #glegend { user-select: none; -webkit-user-select: none; }
 path.ge.dn { stroke: var(--blue); stroke-width: 3; opacity: 1; }
 path.ge.upc { stroke: var(--tomato); stroke-width: 3; opacity: 1; }
 path.gk.on { stroke: var(--ink); opacity: .8; }

@@ -409,10 +409,20 @@
     if ([...cards.values()].some(e => tx + e._x * sc < lw && ty + (e._y + e.offsetHeight) * sc > r.height - lh)) place(lw - PAD * sc);
     apply();
   }
+  // scrolling (two fingers or the wheel) moves the graph; a pinch, or Ctrl/Cmd with the wheel, zooms on the pointer
   view.addEventListener("wheel", e => {
-    e.preventDefault(); const r = view.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-    const ns = Math.min(2.5, Math.max(.06, sc * Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0015))));
-    tx = mx - (mx - tx) * ns / sc; ty = my - (my - ty) * ns / sc; sc = ns; apply();
+    e.preventDefault(); world.style.transition = "";
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? view.clientHeight : 1;  // some browsers count lines or pages
+    let dx = e.deltaX * unit, dy = e.deltaY * unit;
+    if (e.ctrlKey || e.metaKey) {  // a pinch arrives as Ctrl + small steps; a wheel notch is large, so it is capped
+      const r = view.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+      const ns = Math.min(2.5, Math.max(.06, sc * Math.exp(-Math.max(-25, Math.min(25, dy)) * .01)));
+      tx = mx - (mx - tx) * ns / sc; ty = my - (my - ty) * ns / sc; sc = ns;
+    } else {
+      if (e.shiftKey && !dx) { dx = dy; dy = 0; }  // Shift + wheel: sideways
+      tx -= dx; ty -= dy;
+    }
+    apply();
   }, { passive: false });
   let drag = null;
   view.addEventListener("pointerdown", e => { if (e.button === 0) drag = { x: e.clientX, y: e.clientY, tx, ty, moved: false }; });

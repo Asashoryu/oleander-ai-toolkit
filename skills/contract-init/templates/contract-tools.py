@@ -42,7 +42,7 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-VERSION = 24  # raise it whenever this tool or the README format changes
+VERSION = 25  # raise it whenever this tool or the README format changes
 TYPES = {"unit", "interface", "integration", "end-to-end", "script", "ai-check", "covered-by"}
 SCRIPT_TYPES_NOT = {"ai-check", "covered-by"}
 SECTIONS = ["Purpose", "View", "Clauses", "Verification", "Notes"]
@@ -2442,8 +2442,8 @@ def linkify(ctx, text):
 
 
 def cmd_reply(ctx, a):
-    """The only fixed format of a reply: the contracts and files involved, a line, the description, a line, numbered proposals.
-    Every contract and file named anywhere in it is a link that opens it."""
+    """The only fixed format of a reply: the description, a line, numbered proposals, and at the bottom the contracts and
+    files involved, one per line. Every contract and file named anywhere in it is a link that opens it."""
     names = a.contract or []
     files = a.file or []
     if ctx:
@@ -2471,23 +2471,34 @@ def cmd_reply(ctx, a):
         entry = next((e for e in entries if e["name"] == a.outside), None)
         if entry is None:
             sys.exit(f"{OFF_FILE} has no {a.outside}: add it first (`outside add ...`)")
-        first = f"⚠️ OUT OF CONTRACT · {a.outside}" + (" · " + ", ".join(links) if links else "")
-        print(first)
+        print(f"⚠️ OUT OF CONTRACT · {a.outside}")
         print(f"Decision: {linkify(ctx, entry['decision'])}")
         print(f"Risk: {linkify(ctx, entry['risk'])}")
         print(RULE)
-        print(linkify(ctx, a.text.strip()))
-        print(RULE)
-        for i, o in enumerate(a.option, 1):
-            print(f"{i}. {linkify(ctx, o)}")
+        reply_body(ctx, a)
+        if links:
+            reply_sources(links)
         return 0
-    print("📄 " + (", ".join(links) if links else "no contract involved"))
-    print(RULE)
+    reply_body(ctx, a)
+    reply_sources(links)
+    return 0
+
+
+def reply_body(ctx, a):
     print(linkify(ctx, a.text.strip()))
     print(RULE)
     for i, o in enumerate(a.option, 1):
         print(f"{i}. {linkify(ctx, o)}")
-    return 0
+
+
+def reply_sources(links):
+    """The bottom of a reply. A markdown list, so a chat cannot join them on one line; the empty line keeps the
+    rule out of the last proposal."""
+    print()
+    print(RULE)
+    print("📄" if links else "📄 no contract involved")
+    for link in links:
+        print(f"- {link}")
 
 
 # --------------------------------------------------------------------------- main

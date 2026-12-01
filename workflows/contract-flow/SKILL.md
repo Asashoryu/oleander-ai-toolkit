@@ -71,19 +71,21 @@ contract-tools reply --contract <name>... --file <path>... --text "<description>
 Before a workspace exists (step 0, or a project not yet set up), `contract-tools.py` is not in the project: run the copy shipped with `contract-init` instead, `python3 -I ../contract-init/templates/contract-tools.py reply ...` (path relative to this skill). It needs no workspace; with none, nothing can be linked and names stay plain text. Never skip the format: if the tool cannot run at all, write the same parts by hand.
 
 ```
-📄 [auth_session](contracts/auth_session.md), [security](contracts/security.md)
-────────────────────────────────────────────────
 The code never expires a session, while the contract says it must after 30 minutes.
 ────────────────────────────────────────────────
 1. Open a ticket to fix the code
 2. Change the contract
+
+────────────────────────────────────────────────
+📄
+- [auth_session](contracts/auth_session.md)
+- [security](contracts/security.md)
 ```
 
-1. After 📄, the contracts (`--contract`) and the files (`--file`) involved and being worked on, each a link to its file, so a click opens it.
+1. A description of the output in plain, human, concise language.
 2. A line.
-3. A description of the output in plain, human, concise language.
-4. A line.
-5. Numbered proposals for what to do next.
+3. Numbered proposals for what to do next.
+4. At the bottom, after an empty line and a line, 📄 and the contracts (`--contract`) and the files (`--file`) involved and being worked on, one per line, each a link to its file, so a click opens it. With none, `📄 no contract involved`.
 
 **Out of contract** (a decision taken outside the contracts):
 
@@ -91,10 +93,10 @@ The code never expires a session, while the contract says it must after 30 minut
 contract-tools reply --outside <name> --contract <name>... --file <path>... --text "<description>" --option "<proposal>"...
 ```
 
-The entry `<name>` must be in `off_contract.md`: add it first with `outside add`, which opens `T-off_contract`. The tool prints its `Decision` and `Risk`, then the description and the numbered proposals. This form **describes, it does not prescribe**: the user may continue, now or in batch before re-contracting; it does not ask permission and does not force a return to the contracts. It needs a workspace: without one, there is no register to cite.
+The entry `<name>` must be in `off_contract.md`: add it first with `outside add`, which opens `T-off_contract`. The tool prints its `Decision` and `Risk`, then the description, the numbered proposals and, at the bottom, the contracts and files given. This form **describes, it does not prescribe**: the user may continue, now or in batch before re-contracting; it does not ask permission and does not force a return to the contracts. It needs a workspace: without one, there is no register to cite.
 
 ```
-⚠️ OUT OF CONTRACT · price_today · [billing](contracts/billing.md)
+⚠️ OUT OF CONTRACT · price_today
 Decision: Use a fixed price for today.
 Risk: The billing contract does not describe it, so code and contracts diverge until re-contracted.
 ────────────────────────────────────────────────
@@ -103,6 +105,10 @@ The fixed price is outside the contracts; the register keeps it visible until re
 1. Continue (re-contract later)
 2. Batch it with the other out-of-contract decisions
 3. Re-contract now (`contract-refine`)
+
+────────────────────────────────────────────────
+📄
+- [billing](contracts/billing.md)
 ```
 
 **Every contract and every file you name is a link.** The tool links by itself, in the description and in the proposals, every contract name (also `contract#clause`) and every path of an existing file (also with `:line`), so write them plainly, spelled exactly as the contract id or the path from the project root. A path that does not exist stays plain text: check it before you cite it.

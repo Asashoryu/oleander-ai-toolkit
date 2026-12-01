@@ -79,7 +79,7 @@ def page(data, live=False, agents=False, pack=None, nonce=None):
         js += "window.CF_CONTROL = true;"
     if pack:
         js += "window.CF_CHAR = " + json.dumps({k: pack[k] for k in ("name", "states", "icon")}).replace("</", "<\\/") + ";"
-    text = (HERE / "template.html").read_text(encoding="utf-8")
+    text = (HERE / "template.html").read_text(encoding="utf-8").replace("__ICON__", access.icon(), 1)
     if nonce:  # only the scripts of the template get it, before any content goes in
         text = text.replace("<script>", f'<script nonce="{nonce}">')
     for mark, part in (("/*STYLE*/", (HERE / "style.css").read_text(encoding="utf-8")),

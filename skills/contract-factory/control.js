@@ -11,7 +11,8 @@
   const head = el("div", "ctl-head"), dot = el("i", "ctl-dot"), pick = el("select"), status = el("span", "ctl-status");
   const peek = button(">_", "ctl-btn ctl-peek", "mostra o nascondi la schermata del terminale", () => { showScreen(!screenOpen, false); poll(); });
   const past = button("☰", "ctl-btn ctl-past", "messaggi precedenti della sessione", () => window.__live.toggleLog());
-  const close = button("✕", "ctl-btn", "chiudi la chat (Ctrl+I)", () => setOpen(false));
+  // without a character the chat is all there is: closing it turns the AI button off
+  const close = button("✕", "ctl-btn", "chiudi la chat", () => window.CF_AGENTS ? setOpen(false) : live.setAi(false));
   pick.setAttribute("aria-label", "agente di destinazione");
   head.append(dot, pick, status, el("span", "ctl-sp"), peek, past, close);
   const box = el("div", "ctl-box"), screen = el("pre", "ctl-screen"), keys = el("div", "ctl-keys");
@@ -30,12 +31,10 @@
   const notices = el("div", "ctl-news");  // what the other agents need or have done
   bar.append(notices, box, row, head, note);
   bar.hidden = true;
-  const toggle = button("chat", "btn", "chat con l'agente (Ctrl+I)", () => userOpen(!isOpen));
-  toggle.id = "ctlbtn";
-  document.getElementById("feedbtn").before(toggle);
 
   // ------------------------------------------------------------------ place: under the bubble, or floating on its own
-  const live = window.__live, dock = live.dock;
+  const live = window.__live, dock = live.dock, aibtn = document.getElementById("aibtn");
+  aibtn.title = "agente e chat: apri o chiudi (Ctrl+I)";
   const column = el("div", "ch-col"), figure = dock.querySelector(".ch-fig");
   figure.before(column);
   column.append(dock.querySelector(".blog"), dock.querySelector(".bubble"));
@@ -44,7 +43,6 @@
     const inside = withCharacter(), home = inside ? column : document.body;
     if (bar.parentNode !== home) home.appendChild(bar);
     bar.classList.toggle("floating", !inside);
-    toggle.hidden = inside;  // the character is the button
     past.hidden = !inside;
     live.chat(inside && isOpen);
   }
@@ -104,9 +102,12 @@
   if (window.CF_AGENTS) {
     figure.title = "clic: chat con l'agente";
     live.onFigure = () => userOpen(!isOpen);
-    // showing or hiding the character moves the chat without motion
-    document.addEventListener("cf:ai", () => { stop(); bar.hidden = !isOpen; place(); });
   }
+  // the AI button opens the character and the chat together, and closes both
+  document.addEventListener("cf:ai", e => {
+    if (e.detail.on) { setOpen(true); if (e.detail.user) input.focus(); return; }
+    stop(); isOpen = false; bar.hidden = true; place(); schedule();  // the character is already gone: nothing to fold into
+  });
 
   // ------------------------------------------------------------------ state
   let isOpen = false;  // the chat; while it closes, the bar is still on screen
@@ -123,7 +124,7 @@
 
   function setOpen(open) {
     const changed = open !== isOpen;
-    isOpen = open; toggle.classList.toggle("on", open); toggle.setAttribute("aria-pressed", open);
+    isOpen = open;
     if (changed) transition(open); else { bar.hidden = !open; place(); }
     if (open) poll(); else schedule();
   }
@@ -138,7 +139,7 @@
     bar.dataset.status = offline ? "off" : s ? s.status : "none";
     status.textContent = offline ? "non collegato" : s ? NAMES[s.status] || s.status : sessions.length ? "scegli un agente" : "nessun agente";
     const waiting = sessions.some(x => x.status === "blocked");
-    toggle.classList.toggle("ask", waiting);
+    aibtn.classList.toggle("ask", waiting);  // also when everything is closed
     dock.toggleAttribute("data-alert", waiting);
     dock.toggleAttribute("data-news", !waiting && news.size > 0);
     tell();
@@ -301,7 +302,7 @@
       const s = current(), blocked = !!s && s.status === "blocked";
       if (blocked && !wasBlocked) {  // a new request: open the chat and its box once; closing them is respected
         if (!screenOpen) showScreen(true, true);
-        if (!isOpen) setOpen(true);
+        if (!isOpen && live.aiOn()) setOpen(true);  // with AI off, the button turns red and nothing pops up
       } else if (!blocked && wasBlocked && autoOpened) showScreen(false);
       wasBlocked = blocked;
       if (screenOpen && st.screen && s && st.screen.id === s.id) render(st.screen);
@@ -362,10 +363,11 @@
   window.addEventListener("keydown", e => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "i") return;
     e.preventDefault();
-    userOpen(!isOpen);
+    live.setAi(!live.aiOn());
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); else clearTimeout(timer); });
 
   draw();  // hides the terminal box before the first opening can show it
-  setOpen(false);  // closed until the character is clicked
+  setOpen(false);
+  if (live.aiOn()) setOpen(true);  // AI left on: the character and the chat, together
 })();

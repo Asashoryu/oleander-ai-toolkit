@@ -328,7 +328,7 @@ One script, `contract-tools.py` in the tests folder, run from the project root. 
 | `check-quotes [file...]` | Checks every quote block in contracts, tickets, handoffs, supporting documents and this README against the contracts. The lint runs it on all of them |
 | `flow start <name>\|step <n> <title> [--of N]\|set [--name N] [--contract c#k] [--ticket T]\|stop` | Keeps the position of the flow in `flow.json` |
 | `header --file <path[:lines]> --why <note> ...` | Prints the position header from `flow.json` and the contracts; exit 3 and no header if a file is off contract |
-| `reply --contract <name>... --file <path>... --text <description> --option <proposal>...` | Prints the one fixed format of an in-contract reply: the contracts and files involved after 📄, a line, the description, a line, the numbered proposals. Every contract name and every existing file path, also inside the description and the proposals, becomes a link that opens it. Works without a workspace too (nothing is then linked) |
+| `reply --contract <name>... --file <path>... --text <description> --option <proposal>...` | Prints the one fixed format of an in-contract reply: the description, a line, the numbered proposals, and at the bottom, after 📄, the contracts and files involved, one per line. Every contract name and every existing file path, also inside the description and the proposals, becomes a link that opens it. Works without a workspace too (nothing is then linked) |
 | `reply --outside <name> --text T --option P...` | Prints the descriptive out-of-contract reply: `⚠️ OUT OF CONTRACT`, the `Decision` and `Risk` of the `off_contract` entry, the description, the numbered proposals. It informs, it does not block: the user may continue |
 | `summary` | Tickets by status and direction, scope, lint result, and whether anything is open |
 | `export [--out FILE]` | Writes as JSON the contracts (level, edges, files, Purpose, View), every clause with its verification, `Enforced on` and `covered-by`, the 🟢/🟡 citations of each View, and the tickets with their log. Reads only, edits nothing; `contract-factory` draws it |
@@ -347,21 +347,24 @@ The text under `>` must be the clause's exact text; it may end with `…` only i
 
 Every reply of the agent about the system is printed by `contract-tools reply`, and has one of two forms and no other rule of form.
 
-**In contract** (the default): the contracts and files involved after 📄, each a link that opens it (and every contract or file named in the description or the proposals is a link too), a line, a short description in plain language, a line, then numbered proposals for what to do next.
+**In contract** (the default): a short description in plain language, a line, numbered proposals for what to do next, and at the bottom, after a line and 📄, the contracts and files involved, one per line, each a link that opens it (and every contract or file named in the description or the proposals is a link too). Out of contract, that list closes the reply too.
 
 ```
-📄 [auth_session](contracts/auth_session.md), [security](contracts/security.md)
-────────────────────────────────────────────────
 The code never expires a session, while the contract says it must after 30 minutes.
 ────────────────────────────────────────────────
 1. Open a ticket to fix the code
 2. Change the contract
+
+────────────────────────────────────────────────
+📄
+- [auth_session](contracts/auth_session.md)
+- [security](contracts/security.md)
 ```
 
 **Out of contract** (`reply --outside <name>`): a decision taken outside the contracts. It is **descriptive**, not prescriptive: it names the decision, states the risk of desynchronization, and the user may continue (now, or in batch before re-contracting). The `Decision` and `Risk` come from the `off_contract` entry; the proposals are free.
 
 ```
-⚠️ OUT OF CONTRACT · price_today · [billing](contracts/billing.md)
+⚠️ OUT OF CONTRACT · price_today
 Decision: Use a fixed price for today.
 Risk: The billing contract does not describe it, so code and contracts diverge until re-contracted.
 ────────────────────────────────────────────────
@@ -370,6 +373,10 @@ The fixed price is outside the contracts; the register keeps it visible until re
 1. Continue (re-contract later)
 2. Batch it with the other out-of-contract decisions
 3. Re-contract now (`contract-refine`)
+
+────────────────────────────────────────────────
+📄
+- [billing](contracts/billing.md)
 ```
 
 **Limits.** Nothing checks a chat reply automatically; the format printed by the tool and the rules in the skills are what keep the agent on the contracts' words. The checks that do run on their own are the lint on every document, and the **Hooks** setting for the files that change (`contract-tools which-contracts --changed` can be added there next to the lint).

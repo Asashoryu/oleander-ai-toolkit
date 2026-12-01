@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import threading
 import time
+import urllib.parse
 from pathlib import Path
 
 PASSWORD_FILE = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "contract-factory" / "password"
@@ -162,9 +163,16 @@ class Access:
         return f"{self.cookie}={token}; Path=/; HttpOnly; SameSite=Strict{secure}"
 
 
+def icon():
+    """The icon of the browser tab, written into the page."""
+    svg = (Path(__file__).resolve().parent / "icon.svg").read_text(encoding="utf-8").strip()
+    return "data:image/svg+xml," + urllib.parse.quote(svg)
+
+
 LOGIN_PAGE = """<!doctype html>
 <html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Contract factory</title>
+<link rel="icon" type="image/svg+xml" href="__ICON__">
 <style>
 body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; box-sizing: border-box;
   background: #FFF3DC radial-gradient(rgba(29,29,27,.18) 1px, transparent 1.2px) 0 0 / 22px 22px; color: #141414; font: 15px system-ui, sans-serif; }
@@ -199,5 +207,5 @@ def login_page():
     """(page, Content-Security-Policy): nothing of the project is in it."""
     nonce = secrets.token_urlsafe(16)
     policy = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; connect-src 'self'; "
-              "base-uri 'none'; form-action 'none'; frame-ancestors 'self' http://127.0.0.1:* http://localhost:*")
-    return LOGIN_PAGE.replace("__NONCE__", nonce), policy
+              "img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self' http://127.0.0.1:* http://localhost:*")
+    return LOGIN_PAGE.replace("__ICON__", icon()).replace("__NONCE__", nonce), policy

@@ -76,7 +76,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 22px 24px 120px; display: fle
 .md h3, .md h4 { color: var(--ink); text-transform: none; letter-spacing: 0; font: 700 15px var(--ui); }
 .md h3::after { display: none; }
 .md code { font: 12.5px var(--mono); background: var(--paper-2); padding: 1px 5px; border-radius: 4px; }
-.md a, .ref { color: var(--accent); font-weight: 600; text-decoration: none; border-bottom: 1.5px solid currentColor; cursor: pointer; }
+.md a, .purpose a, .ref { color: var(--accent); font-weight: 600; text-decoration: none; border-bottom: 1.5px solid currentColor; cursor: pointer; }
 .md a code { background: none; padding: 0; color: inherit; }
 .md table { border-collapse: collapse; margin: 8px 0; } .md td, .md th { border: 1.5px solid var(--ink); padding: 4px 8px; text-align: left; }
 .diagram { margin: 14px 0; padding: 14px; background: var(--white); border: var(--line); border-radius: 10px; box-shadow: var(--sh1); overflow-x: auto; text-align: center; }
@@ -86,7 +86,7 @@ main { max-width: 1280px; margin: 0 auto; padding: 22px 24px 120px; display: fle
 /* clauses */
 .clauses { display: flex; flex-direction: column; gap: 10px; }
 .cl { display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; padding: 10px 12px; background: var(--white); border: var(--line); border-radius: 10px; box-shadow: var(--sh1); }
-.cl.flash { animation: clflash 1.6s var(--ease); }
+.cl.flash, .notes.flash, .notes tr.flash, h3.flash, .purpose.flash { animation: clflash 1.6s var(--ease); }
 @keyframes clflash { 0%, 50% { background: var(--soft); box-shadow: 0 0 0 3px var(--tomato); } }
 .cl .cn { font: 700 13px var(--mono); }
 .cl .ct { grid-column: 1; font-size: 14.5px; }
@@ -719,8 +719,7 @@ body:has(#gpanel.open) #chibi:not([data-chat]) :is(.bubble,.blog){display:none}
 .ctl-note { font: 10.5px var(--mono); color: var(--text-3); }
 .ctl-note:empty { display: none; }
 .ctl-note.bad { color: var(--bad); font-weight: 700; }
-#ctlbtn[hidden] { display: none; }
-#ctlbtn.ask { background: var(--tomato); color: var(--white); }
+#aibtn.ask { background: var(--tomato); color: var(--white); opacity: 1; }  /* an agent waits for an answer */
 /* markdown of the agent's messages, in the bubble and in the history */
 #chibi .md, #chibi .bubble.wide .btext.md { white-space: normal; overflow-wrap: anywhere; }
 #chibi .md > :first-child { margin-top: 0; }

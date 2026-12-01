@@ -345,21 +345,21 @@
     holdTimer = setTimeout(() => { held = 0; rest(); }, HOLD[m] + 20);
   }
   function release() { held = 0; clearTimeout(holdTimer); }
-  // the AI button shows or hides the agent; the choice is remembered in this browser
+  // the AI button shows or hides the agent (its chat follows, control.js); the choice is remembered in this browser
   const aibtn = $("#aibtn");
   let aiOn = true;
   try { aiOn = localStorage.getItem("cf-ai") !== "off"; } catch {}
-  function setAi(on) {
+  function setAi(on, user) {
     aiOn = on; aibtn.setAttribute("aria-pressed", on); aibtn.classList.toggle("on", on);
-    dock.hidden = !on;
+    dock.hidden = !on || !window.CF_AGENTS;  // with the control alone there is only the chat
     try { localStorage.setItem("cf-ai", on ? "on" : "off"); } catch {}
-    document.dispatchEvent(new CustomEvent("cf:ai"));
+    document.dispatchEvent(new CustomEvent("cf:ai", { detail: { on, user: !!user } }));
   }
-  if (window.CF_LIVE && window.CF_AGENTS) {
+  if (window.CF_LIVE && (window.CF_AGENTS || window.CF_CONTROL)) {
     aibtn.hidden = false; setAi(aiOn);
-    mood("sleep");
+    if (window.CF_AGENTS) mood("sleep");
   }
-  aibtn.addEventListener("click", () => setAi(!aiOn));
+  aibtn.addEventListener("click", () => setAi(!aiOn, true));
   function agentSay(e) {
     if (!aiOn) return;
     const key = e.session + (e.side ? "/sub" : "");
@@ -533,5 +533,5 @@
     if (window.CF_AGENTS && !working && (!focus || focus.chat)) recall(focus ? focus.chat : "");
   }
   if (window.CF_LIVE && window.CF_AGENTS) recall("");
-  window.__live = { apply, agentSay, dock, chat, select, toggleLog, onFigure: null };
+  window.__live = { apply, agentSay, dock, chat, select, toggleLog, onFigure: null, aiOn: () => aiOn, setAi: on => setAi(on, true) };
 })();

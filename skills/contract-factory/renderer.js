@@ -59,17 +59,22 @@
         <span class="pp">${esc(plain(c.purpose))}</span></div></div>`;
   }
   const plain = s => String(s || "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*_]/g, "").replace(/\s+/g, " ").trim();
+  // plain text, but its links stay links (the closed box shows it without: a click there opens the box)
+  const linked = s => String(s || "").split(/(\[[^\]]*\]\([^)\s]*\))/).map((part, i) => {
+    const m = i % 2 && /^\[([^\]]*)\]\(([^)]*)\)$/.exec(part);
+    return m ? `<a href="${esc(m[2])}">${esc(plain(m[1]))}</a>` : esc(String(part).replace(/[`*_]/g, "").replace(/\s+/g, " "));
+  }).join("").trim();
   const chip = (cls, key, label, title) => `<span class="chip ${cls}" data-go="${esc(key)}" title="${esc(title || "")}">${esc(label)}</span>`;
 
   // ------------------------------------------------------------------ body
   function bodyHTML(id, path) {
     const c = C[id];
-    let h = `<div class="bb"><p class="purpose">${esc(plain(c.purpose))}</p>`;
+    let h = `<div class="bb" data-body="${esc(id)}"><p class="purpose">${linked(c.purpose)}</p>`;
     if (c.implements.length) h += `<p class="links">implementa ${c.implements.map(p => chip("up", p, p, C[p] ? C[p].name : "")).join("")}</p>`;
     if (c.files.length) h += `<h3>File che governa</h3><div class="files">${c.files.map(f => `<span>${esc(f)}</span>`).join("")}</div>`;
     h += `<h3>Come funziona</h3><div class="md">${md(c.view)}</div>`;
     h += `<h3>Clausole · ${c.clauses.length}</h3><div class="clauses">${c.clauses.map(k => clauseHTML(k)).join("")}</div>`;
-    if (c.notes) h += `<h3>Note</h3><div class="md">${md(c.notes)}</div>`;
+    if (c.notes) h += `<h3>Note</h3><div class="md notes">${md(c.notes)}</div>`;
     const ts = tByC[id] || [];
     if (ts.length) h += `<h3>Ticket · ${ts.filter(isOpen).length} aperti su ${ts.length}</h3><div class="tkts">${ts.sort((a, b) => isOpen(b) - isOpen(a)).map(ticketHTML).join("")}</div>`;
     if (c.children.length) h += `<h3>Contratti figli · ${c.children.length}</h3><div class="kids">${c.children.map(ch => boxHTML(ch, path + "/" + ch, id)).join("")}</div>`;
@@ -142,21 +147,40 @@
     flash(row || box);
   }
 
+  // a link in the text: a web address opens in a new tab; "#clauses" and "#notes" lead inside the contract (to the clause
+  // or the term the link names); "other.md" to that contract; a path to another file goes nowhere
+  const LINKS = ".md a, .purpose a", WEB = /^(https?:\/\/|mailto:)/i;
+  const label = el => el.textContent.replace(/[`*]/g, "").trim();
+  function follow(e, a) {
+    const href = a.getAttribute("href") || "";
+    if (WEB.test(href)) { a.target = "_blank"; a.rel = "noopener noreferrer"; return; }  // the browser opens it
+    e.preventDefault();
+    const body = a.closest("[data-body]"), here = body && body.dataset.body, reader = a.closest("#gpanel");
+    if (href === "#notes") {
+      const notes = body && body.querySelector(":scope > .md.notes"); if (!notes) return;
+      const term = label(a).toLowerCase(), row = [...notes.querySelectorAll("tr")].find(r => r.cells[0] && label(r.cells[0]).toLowerCase() === term);
+      return flash(row || notes);
+    }
+    const cid = href.startsWith("#") ? here : contractOf(href); if (!cid || !C[cid]) return;
+    const named = (/([a-z0-9_]+#[a-z0-9_]+)/.exec(a.textContent) || [])[1];
+    const target = K[named] ? named : K[cid + "#" + label(a)] ? cid + "#" + label(a) : cid;
+    const row = K[target] && K[target].contract === here && body.querySelector(`:scope > .clauses > .cl[data-k="${CSS.escape(target)}"]`);
+    if (row) return flash(row);  // already on the page: no need to draw the contract again
+    if (target === here) {  // this same contract: its clauses if the link asks for them, else its beginning
+      const list = body.querySelector(":scope > .clauses");
+      return flash(/#clauses$/.test(href) && list ? list.previousElementSibling : body.querySelector(":scope > .purpose"));
+    }
+    if (reader) window.__graph.read(target); else go(target, a);
+  }
+
   document.addEventListener("click", e => {
     if (e.target.closest("#gpanel")) {  // the graph's reader: links change the contract being read
       const gr = e.target.closest("[data-graph]"); if (gr) return window.__graph.focus(gr.dataset.graph);
-      const a = e.target.closest(".md a");
-      if (a) { e.preventDefault(); const cid = contractOf(a.getAttribute("href")); const m = /([a-z0-9_]+#[a-z0-9_]+)/.exec(a.textContent); if (cid) window.__graph.read(m && K[m[1]] ? m[1] : cid); return; }
+      const a = e.target.closest(LINKS); if (a) return follow(e, a);
       const g = e.target.closest("[data-go]"); if (g) return window.__graph.read(g.dataset.go);
       const child = e.target.closest(".bh"); if (child) return window.__graph.read(child.parentElement.dataset.id);
     }
-    const a = e.target.closest("a");
-    if (a && a.closest(".md")) {
-      e.preventDefault();
-      const cid = contractOf(a.getAttribute("href")); if (!cid) return;
-      const m = /([a-z0-9_]+#[a-z0-9_]+)/.exec(a.textContent);
-      return go(m && K[m[1]] ? m[1] : cid, a);
-    }
+    const a = e.target.closest(LINKS); if (a) return follow(e, a);
     const gr = e.target.closest("[data-graph]"); if (gr) return show("graph", gr.dataset.graph);
     const g = e.target.closest("[data-go]"); if (g) return go(g.dataset.go, g);
     const tk = e.target.closest("[data-tk]");

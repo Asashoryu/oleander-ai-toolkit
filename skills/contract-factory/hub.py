@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import access
+import characters
 import peers
 import registry
 import remote
@@ -176,7 +177,8 @@ def handler(gate, projects, herd, links, far):
                 projects.sync()
                 state = local_state(projects, herd, links.name)
                 if bare == "/api/state":  # our own page: also the linked computers, and what the settings show
-                    state.update(machines=links.listing(), found=links.discovered(), password=bool(gate.password), url=peers.own_url(links.port),
+                    state.update(character=characters.chosen(), characters=characters.names(),
+                                 machines=links.listing(), found=links.discovered(), password=bool(gate.password), url=peers.own_url(links.port),
                                  port=links.port)
                 return self.answer(200, state)
             if not self.inside("do_GET"):
@@ -194,12 +196,18 @@ def handler(gate, projects, herd, links, far):
                 raise ValueError
             return found
 
-        def mine(self):
-            """A change asked by our page: from it, with a session, and only where a password guards the factory."""
+        def from_page(self):
+            """A change asked by our own page: from it, with a session if there is a password, never by a linked computer."""
             _, public = gate.where(self.headers)
             gate.same_origin(self.headers, public)
             gate.require(self.headers)
-            if self.headers.get(access.PEER) or not gate.password:
+            if self.headers.get(access.PEER):
+                raise access.Refused(403, "local", "le impostazioni si cambiano solo da questa macchina")
+
+        def mine(self):
+            """A change asked by our page where a password guards the factory."""
+            self.from_page()
+            if not gate.password:
                 raise access.Refused(403, "nopassword", "imposta una password (`build.py password`) e riavvia")
 
         def do_POST(self):
@@ -216,6 +224,13 @@ def handler(gate, projects, herd, links, far):
                     if not pid:
                         raise access.Refused(401, "key", "chiave non più valida")
                     links.forgotten(pid)
+                    return self.answer(200, {"ok": True})
+                if path == "/api/settings":
+                    self.from_page()
+                    try:
+                        characters.choose(str(self.asked()["character"]))
+                    except ValueError as why:
+                        raise access.Refused(400, "character", str(why)) from None
                     return self.answer(200, {"ok": True})
                 if path.startswith("/api/peers/"):
                     self.mine()

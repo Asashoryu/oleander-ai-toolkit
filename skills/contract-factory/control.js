@@ -1,4 +1,4 @@
-// contract-factory control (`serve --control`): a chat that sends messages and keys to an agent running in a terminal
+// contract-factory control: a chat that sends messages and keys to an agent running in a terminal
 // the server can drive, and shows that terminal's screen when the agent waits for an answer. A click on the character
 // opens it under the speech bubble; without a character it floats in the same corner.
 (function () {

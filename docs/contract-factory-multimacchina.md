@@ -8,7 +8,7 @@ Ogni PC è un nodo autonomo, con **una sola contract factory su una sola porta**
 ## Pezzi
 | Pezzo | Cosa fa |
 |---|---|
-| `add-path` | Registra una cartella di progetto, con le sue opzioni (`--agents`, `--control`) |
+| `add-path` | Registra una cartella di progetto; ha sempre tutte le funzioni attive |
 | Registro | `projects.json` nella configurazione dell'utente, fuori dal repository: l'elenco fisso dei progetti del PC |
 | `start` | Apre il server unico (porta 8765) con tutti i progetti registrati, finché non lo si ferma. È l'unico da esporre con `tailscale serve` (:8443). Chiede la password |
 
@@ -37,7 +37,7 @@ La voce in attesa nasce **solo** da un collegamento tra macchine fatto dalle imp
 ## Cosa vede chi entra
 Con la password di un nodo si vedono e si gestiscono le sue sessioni e quelle dei nodi in cui quel nodo può entrare. Il nodo inoltra le richieste. Nessuna catena: si inoltra solo verso nodi collegati direttamente, e un nodo chiede agli altri solo i loro dati locali.
 
-Un progetto acceso senza `--control` si può solo guardare, anche da remoto.
+Il progetto di un computer senza herdr si può solo guardare, anche da remoto.
 
 ## Sicurezza
 - Solo dentro la tailnet, cifrata. Restano i controlli di oggi (`access.py`): oggi è ammesso solo l'account Tailscale proprietario della macchina.

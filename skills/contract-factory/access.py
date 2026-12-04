@@ -6,7 +6,7 @@ Two ways in, nothing else (also against DNS rebinding, where a web site points i
   machine, by the account that owns it. Funnel (the public internet) and tagged devices carry no account.
 
 When a password is set (`build.py password`) every page, stream and request also needs a session, opened by typing
-it; it is required with --control. A linked computer (peers.py) comes the Tailscale way and shows its key instead. Only its scrypt hash is stored, outside the repository.
+it; it is required for the chat to the agents. A linked computer (peers.py) comes the Tailscale way and shows its key instead. Only its scrypt hash is stored, outside the repository.
 A short password is guessable, so wrong ones lock the door for longer and longer.
 """
 import hashlib

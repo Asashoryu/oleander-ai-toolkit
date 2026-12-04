@@ -1,8 +1,8 @@
-"""The control bar (`--control`): which agent may be commanded, and what may be sent.
+"""The control bar: which agent may be commanded, and what may be sent.
 
 Whoever gets this far can make the agent act and approve its permissions, so every request must pass access.py
 (this computer or the owner's Tailscale account, and the password), come from the page itself (Origin) and be JSON.
-Targets are only the agents working in the project folder (or the one of --pane). A key, or text written
+Targets are only the agents working in the project folder. A key, or text written
 without submitting, is sent only if the screen is still the one the user saw (Esc is always sent).
 Terminal-specific code lives in the adapter (herdr.py).
 """
@@ -53,19 +53,13 @@ def digest(screen):
 
 
 class Control:
-    def __init__(self, adapter, root, access, pane=None):
+    def __init__(self, adapter, root, access):
         if not access.password:
             raise ValueError("the control needs a password")
         self.adapter, self.root, self.access = adapter, Path(root).resolve(), access
         self.lock = threading.Lock()  # one check-and-send at a time
         self.record = None  # (headers, what, session id): told of every command that reached the agent
         self.linker = None  # (session, all sessions) -> id of its conversation as the page's events carry it, or None
-        self.only = None
-        if pane:
-            found = [s for s in adapter.sessions() if s["pane"] == pane]
-            if not found:
-                raise SystemExit(f"--pane {pane}: {adapter.name} lists no agent there")
-            self.only = found[0]["id"]
 
     # ------------------------------------------------------------------ who may ask
     def check(self, headers):
@@ -81,10 +75,7 @@ class Control:
         return p == self.root or self.root in p.parents
 
     def sessions(self):
-        found = self.adapter.sessions()
-        if self.only:
-            return [s for s in found if s["id"] == self.only]
-        return [s for s in found if any(self.inside(d) for d in s["dirs"])]
+        return [s for s in self.adapter.sessions() if any(self.inside(d) for d in s["dirs"])]
 
     def target(self, ident):
         for s in self.sessions():

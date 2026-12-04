@@ -2,16 +2,16 @@
 """Build the contract-factory page, or serve it live.
 
     python3 -I build.py [--root PROJECT] [--data export.json] --out page.html     one self-contained snapshot
-    python3 -I build.py add-path [FOLDER] [--agents] [--control]                 register a project (default: this folder)
-    python3 -I build.py start [--agents] [--control] [--port 8765] [--open]      live pages of all registered projects
+    python3 -I build.py add-path [FOLDER]                                        register a project (default: this folder)
+    python3 -I build.py start [--port 8765] [--open]                             live pages of all registered projects
     python3 -I build.py list | remove-path [FOLDER] | password
 
 Without --data it runs `contract-tools export` (the copy shipped with reinit) in the project root.
 `start` runs the one server of this computer (hub.py), which listens on 127.0.0.1 only (access.py says
 who is answered; `password` sets a password). The server watches the workspace (contracts, tickets, flow.json, scope.txt) once a second,
 runs the export again when a file changes, and pushes the new data to every open page (Server-Sent Events).
-It reads the workspace and never writes to it. `--control` adds a bar that sends messages and keys to an agent
-running in herdr (control.py, herdr.py). Standard library only.
+Every project is followed with its agents; with a password and herdr, the page also sends them messages and keys
+(control.py, herdr.py). It reads the workspace and never writes to it. Standard library only.
 """
 import argparse
 import datetime
@@ -35,6 +35,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.append(str(HERE))  # -I leaves the script's folder out; last, so it shadows nothing
+import characters  # noqa: E402
 import claude_sessions  # noqa: E402
 import access  # noqa: E402
 import hub  # noqa: E402
@@ -43,7 +44,6 @@ import refs  # noqa: E402
 import control  # noqa: E402
 from herdr import AdapterError, Herdr  # noqa: E402
 
-ADAPTERS = {"herdr": Herdr}  # terminals the control bar can drive
 BOOT = str(time.time_ns())  # changes at every server start: an open page reloads when it sees a new one
 TOOLS = HERE.parent / "reinit" / "templates" / "contract-tools.py"
 
@@ -54,28 +54,6 @@ def export(root):
         raise RuntimeError(r.stderr or r.stdout)
     json.loads(r.stdout)  # fail early on a broken export
     return r.stdout
-
-
-# characters of the agent dock: "lupin" is drawn in live.js; any other one is a local folder of images
-# (not part of the toolkit) with a character.json: {"states": {state: file}, "icon": file}
-CHARACTERS = Path.home() / ".local/share/contract-factory/characters"
-
-
-def characters():
-    return ["lupin"] + sorted(p.parent.name for p in CHARACTERS.glob("*/character.json"))
-
-
-def character(name):
-    """The pack of a character, with only the files that exist; None for the built-in one."""
-    if name == "lupin":
-        return None
-    folder = CHARACTERS / name
-    pack = json.loads((folder / "character.json").read_text(encoding="utf-8"))
-    files = {f for f in [*pack["states"].values(), pack["icon"]] if Path(f).name == f and (folder / f).is_file()}
-    missing = {*pack["states"].values(), pack["icon"]} - files
-    if missing:
-        raise SystemExit(f"character {name}: missing files {', '.join(sorted(missing))}")
-    return {"name": name, "states": pack["states"], "icon": pack["icon"], "files": files, "dir": folder}
 
 
 def page(data, live=False, agents=False, pack=None, nonce=None, bar=None):
@@ -127,12 +105,16 @@ class Live:
         self.version, self.cond = 0, threading.Condition()
         self.token = secrets.token_hex(4)  # tells a reopened project from the one a page was following
         self.agent = []  # agent events, append only
-        self.agents = False
-        self.follower = None  # the Agents reading the transcripts, when --agents is on
-        self.pack = None  # images of the chosen character
-        self.control = None  # the control bar, when asked for
+        self.agents = False  # whether the page shows the agents: on for every project the factory opens
+        self.follower = None  # the Agents reading the transcripts
+        self.control = None  # the control bar, when the computer can command the agents
         self.closed = False  # the project left the server: its threads and streams end
         self.refs = refs.Refs(root, self.ws, self.contracts)  # what the chat's references stand for
+
+    @property
+    def pack(self):
+        """Images of the character chosen on this computer, as it is chosen now."""
+        return characters.current()
 
     def close(self):
         with self.cond:
@@ -510,7 +492,7 @@ class Agents:
         self.fails = {}  # (session, subagent) -> failed actions in a row
         self.edits = {}  # (session, subagent) -> {file: times of its recent edits}
         self.cache = {}  # session -> (state of its files, its messages)
-        self.extra = set()  # transcripts outside the project's folder: agents working below it, or chosen with --pane
+        self.extra = set()  # transcripts outside the project's folder: agents working below it, or chosen in the chat
         self.ids = {}  # conversation id -> its transcript
         self.oc = OpenCode(root, live)
 
@@ -810,8 +792,7 @@ def handler(live):
                 self.send_response(204)
                 return self.end_headers()
             if self.path.split("?")[0] == "/view":  # what a linked computer needs to draw this project itself
-                return self.answer(200, {"data": live.data, "agents": live.agents, "control": bool(live.control),
-                                         "character": (live.pack or {}).get("name", "lupin")})
+                return self.answer(200, {"data": live.data, "agents": live.agents, "control": bool(live.control)})
             if self.path.split("?")[0] == "/history":
                 return self.history()
             if self.path.split("?")[0] in ("/ref", "/refs", "/raw"):
@@ -859,8 +840,8 @@ def handler(live):
                         self.wfile.flush()
                 except (BrokenPipeError, ConnectionResetError):
                     pass
-            elif live.pack and self.path.startswith("/char/") and self.path[6:].split("?")[0] in live.pack["files"]:
-                file = live.pack["dir"] / self.path[6:].split("?")[0]
+            elif self.path.startswith("/char/") and (pack := live.pack) and self.path[6:].split("?")[0] in pack["files"]:
+                file = pack["dir"] / self.path[6:].split("?")[0]
                 body = file.read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", mimetypes.guess_type(file.name)[0] or "application/octet-stream")
@@ -888,44 +869,39 @@ def handler(live):
 
 
 def remote_page(view):
-    """The page of a project of a linked computer: our scripts and our characters, its data. (page, policy, pack)"""
+    """The page of a project of a linked computer: our scripts and our character, its data. (page, policy, pack)"""
     data = json.dumps(json.loads(view["data"]), ensure_ascii=False)
-    name, agents = view.get("character"), view.get("agents") is True
-    pack = character(name) if agents and name in characters() else None
+    agents = view.get("agents") is True
+    pack = characters.current() if agents else None
     nonce = secrets.token_urlsafe(16)
     body = page(data, live=True, agents=agents, pack=pack, nonce=nonce, bar=view.get("control") is True)
     return body.encode("utf-8", "replace"), control.csp(nonce), pack
 
 
-def open_project(e, gate, links, defaults):
-    """A registered project, opened in the server: (it, its request handler). What the entry does not set comes from
-    the options of `start`."""
+def open_project(e, gate, links):
+    """A registered project, opened in the server with everything on: (it, its request handler). The chat that
+    commands its agents needs a password and herdr; without them the project is still followed."""
     root = Path(e["root"])
     if not root.is_dir():
         raise SystemExit("the folder is no longer there: `remove-path` it")
-    agents, adapter, pane = (e.get(k) or defaults.get(k) for k in ("agents", "control", "pane"))
-    if adapter and not gate.password:
-        raise SystemExit("--control needs a password: set one with `build.py password`, then start again")
     live = Live(root)
     live.access = gate
-    if agents:
-        live.agents = True
-        live.pack = character(agents)
-        live.follower = Agents(root, live)
-    if adapter:
+    live.agents = True
+    live.follower = Agents(root, live)
+    if gate.password:
         try:
-            live.control = control.Control(ADAPTERS[adapter](), root, gate, pane)
-        except AdapterError as why:
-            raise SystemExit(f"--control {adapter}: {why}") from None
-        if live.follower:
-            live.control.linker = linker(live.control.adapter, live.follower)
+            live.control = control.Control(Herdr(), root, gate)
+        except AdapterError:
+            pass  # no herdr here: `start` has said so
+    if live.control:
+        live.control.linker = linker(live.control.adapter, live.follower)
 
         def record(headers, what, session):  # who made the agent act: a linked computer, or someone with the password
             pid = gate.peer(headers)
             who = links.label(pid) if pid else "browser via Tailscale" if gate.where(headers)[0] == "remote" else "questo computer"
             links.record(who, root.name, what, session)
         live.control.record = record
-    for work in [live.watch] + ([live.follower.watch] if live.follower else []):
+    for work in (live.watch, live.follower.watch):
         threading.Thread(target=work, daemon=True).start()
     return live, handler(live)
 
@@ -938,10 +914,8 @@ def add_path(a):
         export(root)  # a folder without a contract-flow workspace is refused here, with the reason
     except RuntimeError as why:
         raise SystemExit(f"{root}: {why}") from None
-    if a.agents:
-        character(a.agents)
-    new = registry.add(root, {"agents": a.agents, "control": a.control, "pane": a.pane})
-    print(f"{'added' if new else 'updated'} {root}\n{len(registry.load())} projects registered (a running factory shows it within a second)")
+    new = registry.add(root)
+    print(f"{'added' if new else 'already registered:'} {root}\n{len(registry.load())} projects registered (a running factory shows it within a second)")
 
 
 def remove_path(a):
@@ -954,16 +928,17 @@ def remove_path(a):
 def list_paths():
     entries = registry.projects()
     for e in entries.values():
-        options = " ".join(f"--{k} {e[k]}" for k in ("agents", "control", "pane") if e.get(k))
-        print(f"{e['root']}  {options}".rstrip())
+        print(e["root"])
     print(f"{len(entries)} projects registered in {registry.LIST}")
 
 
 def start(a):
     """Run the contract factory of this computer with every registered project."""
-    defaults = {"agents": a.agents, "control": a.control}
-    if a.control and not access.load_password():
-        raise SystemExit(f"--control needs a password: set one with `python3 -I {Path(__file__).resolve()} password`")
+    if not access.load_password() and sys.stdin.isatty():
+        print("The chat that writes to your agents, and the access from your other devices, need a password.")
+        first = getpass.getpass("new password (Enter: start without them): ")
+        if first:
+            keep_password(first, getpass.getpass("again: "))
 
     def ready(url, password):
         print(f"contract factory on {url} · {len(registry.load())} projects · Ctrl-C to stop", flush=True)
@@ -972,27 +947,36 @@ def start(a):
         if password:
             print(f"password required. From your other devices: tailscale serve --bg --https=8443 {url.rstrip('/')}", flush=True)
         else:
-            print("no password set (`build.py password`): this computer only", flush=True)
+            print("no password set (`build.py password`, then start again): no chat to the agents, this computer only", flush=True)
+        try:
+            Herdr()
+        except AdapterError:
+            print("herdr not found: the agents are followed, but the page cannot write to them", flush=True)
         if a.open:
             webbrowser.open(url)
 
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    hub.serve(a.port or hub.PORT, lambda e, gate, links: open_project(e, gate, links, defaults), remote_page, ready)
+    hub.serve(a.port or hub.PORT, open_project, remote_page, ready)
+
+
+def keep_password(first, again):
+    if first != again:
+        raise SystemExit("the two do not match: nothing changed")
+    try:
+        access.save_password(first)
+    except ValueError as e:
+        raise SystemExit(f"password not saved: {e}")
+    print(f"password saved in {access.PASSWORD_FILE}")
 
 
 def set_password():
     """Ask for the password (or read it from standard input) and keep its hash."""
     if sys.stdin.isatty():
-        first = getpass.getpass("new password: ")
-        if getpass.getpass("again: ") != first:
-            raise SystemExit("the two do not match: nothing changed")
+        keep_password(getpass.getpass("new password: "), getpass.getpass("again: "))
     else:
         first = sys.stdin.readline().rstrip("\r\n")
-    try:
-        access.save_password(first)
-    except ValueError as e:
-        raise SystemExit(f"password not saved: {e}")
-    print(f"password saved in {access.PASSWORD_FILE}; restart the server to use it")
+        keep_password(first, first)
+    print("restart the factory to use it")
 
 
 def main():
@@ -1005,17 +989,9 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--port", type=int, help=f"with start, the one port of the contract factory (default {hub.PORT})")
     ap.add_argument("--open", action="store_true", help="with start, open the page in the browser")
-    ap.add_argument("--agents", nargs="?", const="lupin", choices=characters(), metavar="CHARACTER",
-                    help="experimental: follow the Claude Code and opencode sessions of the project; CHARACTER is one of "
-                         + ", ".join(characters()) + " (default lupin)")
-    ap.add_argument("--control", nargs="?", const="herdr", choices=list(ADAPTERS), metavar="TERMINAL",
-                    help="experimental: send messages and keys from the page to an agent of the project (default herdr)")
-    ap.add_argument("--pane", help="with add-path and --control, the only pane that can be commanded")
     a = ap.parse_args()
     if a.start:
         a.cmd = "start"
-    if a.pane and not (a.cmd == "add-path" and a.control):
-        ap.error("--pane needs add-path and --control")
     if a.path and a.cmd not in ("add-path", "remove-path"):
         ap.error(f"{a.cmd} takes no folder")
     if a.cmd == "start":

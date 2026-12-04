@@ -59,6 +59,7 @@ dialog h2 { margin: 0; padding: 14px 16px 4px; font: 700 10.5px var(--mono); let
 .mac { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px; border: var(--line); border-radius: 10px; background: var(--white); }
 .mac .line { flex-basis: 100%; display: flex; gap: 8px; align-items: center; min-width: 0; }
 .mac small { font: 11px var(--mono); color: var(--text-3); overflow-wrap: anywhere; }
+select { font: 700 13px var(--ui); color: var(--ink); padding: 6px 9px; border: var(--line); border-radius: 8px; background: var(--white); box-shadow: var(--sh1); cursor: pointer; }
 input[type=text], input[type=password] { min-width: 0; font: 14px var(--ui); color: var(--ink); padding: 6px 9px; border: var(--line); border-radius: 8px; background: var(--white); }
 .mac .name { flex: 1; font-weight: 700; }
 .mac input[type=password], .add input { flex: 1 1 140px; }
@@ -66,9 +67,11 @@ input[type=text], input[type=password] { min-width: 0; font: 14px var(--ui); col
 .add input[type=text] { flex-basis: 100%; }
 #why { min-height: 18px; margin: 0; padding: 0 16px 8px; font-size: 13.5px; color: #B3261E; overflow-wrap: anywhere; }
 #why.ok { color: #0B7A55; }
+#saved { margin: 0; padding: 0 16px; font-size: 13.5px; color: #B3261E; }
+#saved:empty { display: none; }
 .p.off { opacity: .6; }
 .p.info { grid-template-columns: 1fr; }
-.opt { display: flex; gap: 10px; align-items: center; padding: 6px 16px 18px; cursor: pointer; }
+.opt { display: flex; gap: 10px; align-items: center; padding: 6px 16px 12px; cursor: pointer; }
 .opt input { width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 11px 16px; align-items: center; margin: 0; padding: 8px 16px 18px; }
 dt { display: flex; gap: 4px; align-items: center; justify-self: start; } dd { margin: 0; }
@@ -128,7 +131,9 @@ body.still * { transition: none !important; animation: none !important; }
   </form>
   <p id="why" role="alert"></p>
   <h2>Aspetto</h2>
+  <label class="opt">avatar degli agenti <select id="avatar"></select></label>
   <label class="opt"><input type="checkbox" id="motion" checked> animazioni del pannello e del cambio di workspace</label>
+  <p id="saved" role="alert"></p>
   <h2>Scorciatoie</h2>
   <dl>
     <dt><kbd>Alt</kbd>+<kbd>W</kbd></dt><dd>mostra o nascondi i workspace</dd>
@@ -349,6 +354,28 @@ function gather(s) {
   return all;
 }
 
+/* the character of the agents, one for this computer: the pages are drawn with it, so they are loaded again */
+let avatar = null;
+function drawAvatar(s) {
+  const pick = $("avatar");
+  if (pick.options.length !== s.characters.length || s.characters.some((n, i) => pick.options[i].value !== n)) pick.replaceChildren(...s.characters.map(n => new Option(n, n)));
+  if (document.activeElement !== pick || s.character !== avatar) pick.value = s.character;
+  if (avatar !== null && s.character !== avatar) {
+    const again = shown;
+    [...kept.keys()].forEach(forget); shown = "";
+    if (again) open(again);
+  }
+  avatar = s.character;
+}
+$("avatar").onchange = async e => {
+  $("saved").textContent = "";
+  try {
+    const r = await fetch("api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ character: e.target.value }) });
+    if (!r.ok) $("saved").textContent = (await r.json()).message || "errore " + r.status;
+  } catch { $("saved").textContent = "la contract factory non risponde"; }
+  e.target.blur(); poll();
+};
+
 /* the linked computers, in the settings */
 const STATES = { linked: "collegata", out: "solo in uscita", waiting: "in attesa di password", again: "da ricollegare" };
 let machinesDrawn = "";
@@ -430,7 +457,7 @@ async function poll() {
     if (r.status === 401) return location.reload();
     const s = await r.json();
     if (turn !== asking) return;
-    node = s.node; projects = gather(s); drawMachines(s);
+    node = s.node; projects = gather(s); drawMachines(s); drawAvatar(s);
     if (shown && !projects.some(p => p.id === shown)) open("");
     for (const p of projects) {  // a page of a machine that went and came back is loaded again
       if (p.off) gone.add(p.id);

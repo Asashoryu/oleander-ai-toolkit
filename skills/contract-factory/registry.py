@@ -40,11 +40,11 @@ def save(entries):
     temp.replace(LIST)
 
 
-def add(root, options):
-    """Register a folder, or set its options anew. Returns whether it is new."""
+def add(root):
+    """Register a folder. Returns whether it is new."""
     entries = load()
     rest = [e for e in entries if e["root"] != str(root)]
-    save(rest + [{"root": str(root), **{k: v for k, v in options.items() if v}}])
+    save(rest + [{"root": str(root)}])
     return len(rest) == len(entries)
 
 

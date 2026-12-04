@@ -52,7 +52,7 @@ A single checkable fact a contract imposes on its enforced files, precise enough
 **Contract tools**
 The one script, `contract-tools.py` in the tests folder, that does everything a script can decide: `lint`, `verify`, and the commands that write tickets, the `off_contract` register, clauses, edges, scope and handoff. Agents write prose; every structured part goes through it, and each editing command ends by running the lint.
 **Contract lint**
-The `lint` command of contract-tools. It checks the rigid parts of the template (header, graph, sections, names, verification rows, stale verification files, size), every reference in contracts and tickets (links, paths, `contract#clause`, `file:line`), coverage of the contracted domain (each file enforced by a leaf or recorded in `off_contract.md`, otherwise `OFF CONTRACT`), the `off_contract` register and its flow ticket, and tickets (format, log, states). It regenerates the links block of every contract and `contracts/INDEX.md`. A contract that fails it goes to contract refinement before any other check.
+The `lint` command of contract-tools. It checks the rigid parts of the template (header, graph, sections, names, verification rows, stale verification files, size), every reference in contracts and tickets (links, paths, `contract#clause`, `file:line`), coverage of the repository (each file not excluded is covered by a contract or recorded in `off_contract.md`, otherwise `OFF CONTRACT`) and the contracts mirroring its root and first-level folders, the `off_contract` register and its flow ticket, and tickets (format, log, states). It regenerates the links block of every contract and `contracts/INDEX.md`. A contract that fails it goes to contract refinement before any other check.
 **Stub**
 A verification created by `clause add` that fails until it is written ("not written yet"). It makes a clause with no code or no check yet visible as a failing clause with a ticket, never a silent gap.
 **Sweep**
@@ -72,11 +72,11 @@ A contract with no parent that is not a root. The lint rejects it; it exists onl
 
 **Abstraction level**
 How far a contract is from the roots: computed by the lint as the longest chain of `implements` upwards, never written or named, and shown in `contracts/INDEX.md`. Deeper contracts are more detailed and cover less. Because a contract may have several parents, the level is a property of the graph, not of a folder. A contract too large to read in one go is split into an overview and contracts that take the detail.
-**Contracted domain**
-The part of the codebase that is governed by contracts. Code outside it is ignored by parity checks.
+**Coverage**
+Every file of the repository is covered by at least one contract, which enforces the file or a folder containing it. Only what the workspace configuration names as **Excluded** is left out and ignored by parity checks.
 
 **Off contract**
-An entry of `off_contract.md`: a decision taken outside the contracts, a file inside the contracted domain that no leaf enforces (`uncontracted`), or a new requirement not yet contracted (`requirement`). Descriptive, not a gate: it is written down with its risk of desynchronization, the user may continue (now or in batch before re-contracting), and it stays visible until it is re-contracted or accepted and removed. Every file the lint finds uncovered must be recorded as `uncontracted`, otherwise it reports `OFF CONTRACT`.
+An entry of `off_contract.md`: a decision taken outside the contracts, a file no contract covers (`uncontracted`), or a new requirement not yet contracted (`requirement`). Descriptive, not a gate: it is written down with its risk of desynchronization, the user may continue (now or in batch before re-contracting), and it stays visible until it is re-contracted or accepted and removed. Every file the lint finds uncovered must be recorded as `uncontracted`, otherwise it reports `OFF CONTRACT`.
 **Flow ticket**
 The one ticket not tied to a clause, `T-off_contract` (`kind: flow`, `contract: -`, `clause: -`, direction `contract`). It follows the `off_contract` register: open while the register has entries, resolved when it is empty. The lint keeps the two in step, so a hand edit of the register is enough.
 **Supporting document**

@@ -97,6 +97,7 @@ A warm workbench style: cream cards, 2px ink outlines, hard offset shadows, a do
 |---|---|
 | `build.py` | Runs the export and inlines data, style and scripts into `template.html`; `serve` is the live server |
 | `template.html`, `icon.svg` | Page skeleton; the icon of the browser tab, the head drawn on the `AI` button |
+| `refs.py` | what a reference in the chat stands for: contract, `contract#clause`, file, `file:12`; only text files inside the project, never hidden or secret ones (`/ref`, `/refs`) |
 | `access.py` | Who may use the live server: local or Tailscale, password, sessions, the password page |
 | `control.py`, `control.js` | Control: targets and sending rules; the chat and the terminal box |
 | `herdr.py` | herdr adapter of the control bar |
@@ -107,3 +108,15 @@ A warm workbench style: cream cards, 2px ink outlines, hard offset shadows, a do
 | `style.css` | The workbench style (one light theme) |
 
 The data format is the output of `contract-tools export`, described in the contract-flow README.
+
+## References in the chat
+
+Every contract or file an agent names (markdown link, backticks or bare, relative, absolute or in the contracts folder; Claude Code or opencode alike) opens as a preview beside the chat. Bare names become links only when the server confirms they exist, so ordinary words stay text. `←` goes back, `grafo ◎` shows the contract in the graph, Esc closes. Served only after the access checks of this skill.
+
+The files and folders under "File che governa" (live page only) open in the same preview: a file shows its text, a folder lists its contents (click to go in, `..` to go up), a pattern like `src/*.py` lists the files it matches. Hidden folders, keys and environment files are never listed or shown.
+
+PDF files open in the preview with the browser's own viewer (`/raw`, served only for `.pdf` and `.docx` inside the project, up to 40 MB). Word files (`.docx`) are turned into text in the page by the `mammoth` library, loaded from the CDN the first time one is opened (so they need the internet once; images are not shown). With `--control` the page's CSP allows exactly that script and same-origin frames.
+Images (`.png .jpg .jpeg .gif .webp .bmp .ico .avif .svg`) open in the preview too, inside an `<img>` (an SVG shown that way runs no script) on a checkered background.
+The citations of a View (🟢 `parent#clause`, 🟡 `this#clause`) are shown without the mark and without the contract name: only the clause name, highlighted green (a clause of the parent enforced here) or yellow (its own), the full `contract#clause` on hover, a click leading to the clause. Inside a diagram only the name is left, with no colour. Other links are not highlighted, only thinly underlined. The markdown of the contracts is unchanged.
+
+A contract that mirrors a folder (contract-tools 27, `folder` in the export) shows it as "Cartella coperta" ("Repository coperto" on the repository root), a button that lists it in the preview; such a contract may govern files and child contracts together.

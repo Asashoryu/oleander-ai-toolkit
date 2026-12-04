@@ -34,7 +34,7 @@ Propose, without writing anything yet:
 - **New levels**: for every contract with parts that are understood and changed independently (see **Large contracts** in the README), the overview it keeps and the contracts that take the detail. Size alone is not a reason: a large contract with homogeneous pieces stays whole, and once the user confirms it you record why with `contract keep-whole`. When working bottom-up, the parents to add above existing leaves, to resolve orphans.
 - **Clauses**: for each contract, its main clauses (name and one line), each with the verification type from the closed list: `covered-by` (naming the covering clauses) for roots and intermediates, the other types for leaves. A clause that cannot be verified is reworded or dropped.
 - **Moves** (when reorganising): for each existing contract, whether it is kept, moved, merged, split or removed, and where each clause goes.
-- **Coverage**: every existing file in the contracted domain and the leaf contract that will enforce it.
+- **Coverage**: every existing file of the repository that is not excluded, and the contract that will cover it (by name or through a folder): none may be left out.
 
 A contract that only restates its parent is not worth having; a contract too long to read in one go is not either. The lint rejects cycles and one-sided edges.
 
@@ -44,6 +44,7 @@ Invoke the `mattpocock-skills:grilling` skill on the proposal. Settle the roots 
 
 ## 4. Write
 
+- Keep the folder mirror (see **Folders mirrored** in the workspace README): `contract-tools folders` gives the contracts required for the root and the first-level folders; create them first, then add only the contracts that say something of their own, and keep them few. Use its counts to find blocks no contract describes.
 - Create contracts with `contract-tools contract new` (its ID is the name in lower case with `_` for spaces; a renamed contract gets its new name with `contract rename <old> <new> --name <name>`), and change the graph only with `contract-tools edge|files|root|contract rename|clause`, never by editing headers or tables by hand. Write each contract's prose following the contract format and its writing rules. Write each contract in full in the fixed template (header with `implements` and `enforces` on both sides of every edge, Purpose, View, Clauses, Verification, Notes), told in plain language and shown with diagrams, in simple words, not as a list of headings: a thin contract is a defect.
 - **Parents above existing contracts (bottom-up).** A clause you add to a parent names, in `--on`, the contracts it is enforced on, and the View of each of those contracts must then cite it, as 🟢 `parent#clause`, and say what the contract does for it. Run the lint after adding the parent's clauses: it lists the children whose View lacks the citation. Update those Views in the same pass (`contract-refine`), so no child is left failing.
 - Add every new clause with `contract-tools clause add` (a contract that enforces contracts needs `--on <child contracts>` on each clause); for code that does not exist yet use `--ticket <name>`, which creates the failing stub verification and opens its ticket at once. Write the real verification into the stub.

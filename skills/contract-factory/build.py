@@ -34,6 +34,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.append(str(HERE))  # -I leaves the script's folder out; last, so it shadows nothing
 import claude_sessions  # noqa: E402
 import access  # noqa: E402
+import refs  # noqa: E402
 import control  # noqa: E402
 from herdr import AdapterError, Herdr  # noqa: E402
 
@@ -123,6 +124,10 @@ class Live:
         self.follower = None  # the Agents reading the transcripts, when --agents is on
         self.pack = None  # images of the chosen character
         self.control = None  # the control bar, when asked for
+        self.refs = refs.Refs(root, self.ws, self.contracts)  # what the chat's references stand for
+
+    def contracts(self):
+        return json.loads(self.data)["contracts"]
 
     def watch(self):
         last = fingerprint(self.ws)
@@ -750,6 +755,23 @@ def handler(live):
                 return self.answer(400, {"error": "json", "message": "richiesta non valida"})
             self.answer(200, {"ok": True}, extra=(("Set-Cookie", cookie),))
 
+        def reference(self):
+            """What a reference of the chat stands for: its text (/ref?p=), or which of several exist (/refs?n=a&n=b)."""
+            url = urllib.parse.urlsplit(self.path)
+            q = urllib.parse.parse_qs(url.query)
+            if url.path == "/raw":
+                found = live.refs.raw(q.get("p", [""])[0][:300])
+                if not found:
+                    return self.answer(404, {"error": "gone", "message": "non trovato nel progetto"})
+                return self.answer(200, found[1], found[0], (("X-Content-Type-Options", "nosniff"),
+                                   ("Content-Disposition", "inline"), ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")))
+            if url.path == "/refs":
+                return self.answer(200, live.refs.exists(q.get("n", [])[:60]))
+            found = live.refs.read(q.get("p", [""])[0][:300])
+            if not found:
+                return self.answer(404, {"error": "gone", "message": "non trovato nel progetto"})
+            self.answer(200, found, extra=(("X-Content-Type-Options", "nosniff"),))
+
         def history(self):
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             try:
@@ -776,6 +798,8 @@ def handler(live):
                 return self.end_headers()
             if self.path.split("?")[0] == "/history":
                 return self.history()
+            if self.path.split("?")[0] in ("/ref", "/refs", "/raw"):
+                return self.reference()
             if self.path.split("?")[0] in ("/", "/index.html"):
                 nonce = secrets.token_urlsafe(16) if live.control else None
                 body = page(live.data, live=True, agents=live.agents, pack=live.pack, nonce=nonce).encode("utf-8")

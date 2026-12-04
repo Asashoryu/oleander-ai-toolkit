@@ -23,8 +23,15 @@
 
   // ------------------------------------------------------------------ markdown
   const contractOf = href => { const m = /([a-z0-9_]+)\.md(?:#|$)/.exec(href || ""); return m && C[m[1]] ? m[1] : null; };
+  // 🟢 parent#clause (a clause of the parent enforced here) and 🟡 this#clause (its own): the mark becomes a colour and the
+  // text keeps only the clause name, the full name being the hover. The markdown of the contract is not changed
+  const CITE = /(🟢|🟡)\s*(?:\[`([a-z0-9_]+)#([a-z0-9_]+)`\]\([^)]*\)|`([a-z0-9_]+)#([a-z0-9_]+)`)/g;
+  const cites = text => text.split(/(```[\s\S]*?```)/).map(part => part.startsWith("```")
+    ? part.replace(CITE, (_, m, c1, k1, c2, k2) => k1 || k2)  // inside a diagram: no colour possible, the name alone
+    : part.replace(CITE, (_, m, c1, k1, c2, k2) => { const c = c1 || c2, k = k1 || k2;
+        return `<a class="cite ${m === "🟢" ? "g" : "y"}" href="${c}.md#clauses" data-cite="${c}#${k}" aria-label="${c}#${k}">${k}</a>`; })).join("");
   function md(text) {
-    const src = String(text || "").replace(/<a id="[^"]*"><\/a>/g, "");
+    const src = cites(String(text || "").replace(/<a id="[^"]*"><\/a>/g, ""));
     if (!window.marked) return `<pre>${esc(src)}</pre>`;
     const r = new marked.Renderer();
     r.code = (code, lang) => {
@@ -71,7 +78,9 @@
     const c = C[id];
     let h = `<div class="bb" data-body="${esc(id)}"><p class="purpose">${linked(c.purpose)}</p>`;
     if (c.implements.length) h += `<p class="links">implementa ${c.implements.map(p => chip("up", p, p, C[p] ? C[p].name : "")).join("")}</p>`;
-    if (c.files.length) h += `<h3>File che governa</h3><div class="files">${c.files.map(f => `<span>${esc(f)}</span>`).join("")}</div>`;
+    if (c.folder != null) { const dir = c.folder ? c.folder + "/" : "./";
+      h += `<h3>${c.folder ? "Cartella coperta" : "Repository coperto"}</h3><div class="files">${window.CF_LIVE ? `<button class="file" data-file="./${esc(c.folder)}" title="apri l'anteprima">${esc(dir)}</button>` : `<span>${esc(dir)}</span>`}</div>`; }
+    if (c.files.length) h += `<h3>File che governa</h3><div class="files">${c.files.map(f => window.CF_LIVE ? `<button class="file" data-file="${esc(f.startsWith(".") || f.startsWith("/") ? f : "./" + f)}" title="apri l'anteprima">${esc(f)}</button>` : `<span>${esc(f)}</span>`).join("")}</div>`;
     h += `<h3>Come funziona</h3><div class="md">${md(c.view)}</div>`;
     h += `<h3>Clausole · ${c.clauses.length}</h3><div class="clauses">${c.clauses.map(k => clauseHTML(k)).join("")}</div>`;
     if (c.notes) h += `<h3>Note</h3><div class="md notes">${md(c.notes)}</div>`;
@@ -162,7 +171,7 @@
       return flash(row || notes);
     }
     const cid = href.startsWith("#") ? here : contractOf(href); if (!cid || !C[cid]) return;
-    const named = (/([a-z0-9_]+#[a-z0-9_]+)/.exec(a.textContent) || [])[1];
+    const named = a.dataset.cite || (/([a-z0-9_]+#[a-z0-9_]+)/.exec(a.textContent) || [])[1];
     const target = K[named] ? named : K[cid + "#" + label(a)] ? cid + "#" + label(a) : cid;
     const row = K[target] && K[target].contract === here && body.querySelector(`:scope > .clauses > .cl[data-k="${CSS.escape(target)}"]`);
     if (row) return flash(row);  // already on the page: no need to draw the contract again
@@ -173,7 +182,22 @@
     if (reader) window.__graph.read(target); else go(target, a);
   }
 
+  // the full name of a cited clause, at once (the browser's own tooltip waits about a second)
+  const tip = document.body.appendChild(Object.assign(document.createElement("div"), { id: "cite-tip", hidden: true }));
+  document.addEventListener("mouseover", e => {
+    const a = e.target.closest && e.target.closest("a[data-cite]");
+    if (!a) return;
+    tip.textContent = a.dataset.cite; tip.hidden = false;
+    const r = a.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + "px";
+    tip.style.top = (r.top - h - 6 < 4 ? r.bottom + 6 : r.top - h - 6) + "px";
+  });
+  document.addEventListener("mouseout", e => { if (e.target.closest && e.target.closest("a[data-cite]")) tip.hidden = true; });
+  addEventListener("scroll", () => { tip.hidden = true; }, true);
+
   document.addEventListener("click", e => {
+    const file = e.target.closest("[data-file]");  // a file or folder a contract governs: the live page previews it
+    if (file && window.__live) return window.__live.preview(file.dataset.file);
     if (e.target.closest("#gpanel")) {  // the graph's reader: links change the contract being read
       const gr = e.target.closest("[data-graph]"); if (gr) return window.__graph.focus(gr.dataset.graph);
       const a = e.target.closest(LINKS); if (a) return follow(e, a);

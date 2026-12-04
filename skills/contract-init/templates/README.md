@@ -25,7 +25,7 @@ flowchart LR
 
 1. A **contract** documents one part of the project: what it is for, how it works (told in plain language and shown with diagrams), and the **clauses** that bind the parts it enforces. It is written to be read by a person, not only checked by a tool.
 2. A contract leaves **no grey zone**: everything the parts do, expose, accept, return or must never do is covered by a clause, or declared out of the contract with the reason.
-3. Contracts form a **graph**: a root documents the whole system, the contracts it enforces document its parts, down to leaves that enforce files. A contract can implement more than one parent, so a shared requirement (security, code quality) is written once. Every file of the contracted domain is enforced by some leaf contract.
+3. Contracts form a **graph**: a root documents the whole system, the contracts it enforces document its parts, down to leaves that enforce files. A contract can implement more than one parent, so a shared requirement (security, code quality) is written once. No file of the repository is left uncovered, unless **Excluded** names it.
 4. Every clause has a **verification**: how it is proven, with a type chosen from a closed list. A clause that cannot be verified is not accepted.
 5. **`contract-tools`** is the one script that does the mechanical work: it lints the contracts and tickets, runs the verifications, and writes everything structured (see **contract-tools**). A contract that fails the lint is sent to `contract-refine` before anything else is checked.
 6. A **parity check** runs the verifications and lists every discrepancy. **Every discrepancy becomes a ticket the moment it is found**; nothing is left in a message.
@@ -42,8 +42,7 @@ To start or resume, run `/contract-flow`.
 | Workspace | {{this folder}} |
 | Tests folder | {{where verification scripts and check files live}} |
 | Script runner | {{how scripts are run, one command in backticks, e.g. `bash`, `pwsh`, `python3`, `npm test --`}} |
-| Contracted domain | {{paths governed by contracts, each in backticks, folders ending in `/`}} |
-| Excluded | {{paths out of scope, each in backticks, never reported off contract, or "none"}} |
+| Excluded | {{paths no contract has to cover, each in backticks, folders ending in `/`, or "none"; everything else in the repository must be covered}} |
 | Extra verification types | {{types added to the closed list below, or "none"}} |
 | Hooks | {{where verifications also run, e.g. CI, pre-commit, or "none"}} |
 | Existing documentation | {{supporting docs that stay outside `<workspace>/docs`, with the reason, or "none"}} |
@@ -95,14 +94,16 @@ flowchart TD
 |---|---|---|
 | **Root** (`root: yes`) | none | contracts or files |
 | **Intermediate** | one or more contracts | contracts only |
+| **Folder** (the root and the first-level folders, see **Folders mirrored**) | none for the repository root, else at least the root's contract | contracts and files together, as the folder needs |
 | **Leaf** | one or more contracts | files and folders of the project only |
 
 - **Both fields on both sides.** If `a` implements `b`, then `b` enforces `a`. The lint rejects an edge written on one side only. A contract always enforces something.
-- **Files or contracts, never both.** Paths contain `/` or `.` (folders end with `/`); anything else is a contract ID.
+- **Files or contracts, never both**, except in a folder contract. Paths contain `/` or `.` (folders end with `/`; write a root file without a dot as `./Makefile`); anything else is a contract ID.
+- **Folders mirrored.** The repository root has a root contract, `sistema` (or the one named by an optional `Root contract` row of the Configuration), and **each first-level folder holding files to cover has a contract with the folder's name**. Deeper folders require none: contracts are worth most when they are few. The root enforces the folder contracts and covers the files lying in the repository root; each folder contract covers everything in its folder, itself or through contracts below it, and enforces nothing outside it. Only these contracts may enforce files and contracts together. The ID is the folder name in lower case with `_` for spaces and punctuation, with no limit of three words. Hidden folders, caches, the workspace and **Excluded** paths need none. A folder recorded as `uncontracted` in `off_contract.md` may wait for its contract. `contract-tools folders` shows, for each, how many files are named one by one, how many are covered only as part of a whole folder, and how many are left out: a large block is where a contract may be too generic to tell whether it covers everything.
 - **No cycles.** Several parents are allowed. A requirement shared by many contracts (security, quality) is a contract that all of them implement.
 - **Level of abstraction** is not written anywhere: the lint computes it as the distance from the roots (the longest chain upwards) and shows it in `INDEX.md`.
 - **Navigation.** The lint writes, under the title of every contract, a block with its level, then one line each for the contracts it implements, the contracts or files it enforces and what verifies it, all as links, and it writes `contracts/INDEX.md` with the map, the levels and a table file → leaf contract. Never edit these by hand.
-- **Coverage.** Every file of the contracted domain that is not excluded is either enforced by a leaf contract or recorded as `uncontracted` in `off_contract.md`. A file that is neither is reported as `OFF CONTRACT` and the lint fails.
+- **Coverage: no file is left uncovered.** Every file of the repository is covered by at least one contract, which enforces the file or a folder containing it. Only what **Excluded** names (and the workspace, `.git`, `node_modules`, caches and, with git, ignored files) is left out. A file waiting for its contract is recorded as `uncontracted` in `off_contract.md`: visible, with `T-off_contract` open, and the project not stable until a contract covers it. A file that is neither is reported as `OFF CONTRACT` and the lint fails.
 - **Large contracts.** Size alone never makes a contract wrong. The question is: **does it have parts that are understood and changed independently?** If it does, it is split: it keeps the overview and new contracts take the detail, whatever its size. If its pieces are homogeneous (the same rules, the same reason to change), it stays whole, however many they are: never invent a contract only to make another one shorter. Past ~300 lines or ~15 enforced entries the lint prints a `NOTE` that asks the question; the contract stays conforming and is checked as usual. When the answer is "keep it", `contract keep-whole <id> --reason "..."` writes `kept_whole: <reason>` in the header and the note stops. The split, or the decision to keep it whole, is always proposed and confirmed, never automatic.
 - **Built in either direction.** Top-down, a parent is written first and names the contracts it will enforce. Bottom-up, leaves are written from existing code or documents, and parents are added above them later; until then the lint reports them as orphans.
 
@@ -120,7 +121,7 @@ flowchart TD
 - **Kinds.** `decision` (a decision taken outside the contracts), `uncontracted` (a file no leaf enforces), `requirement` (a new requirement not yet contracted).
 - **Edit it.** By hand, or with `contract-tools outside add|edit|remove`. The names follow the rules in **Names**. `Decision` and `Risk` are required; `Scope` is the contracts, files or area affected; `Added` is the date.
 - **The flow ticket.** While the register is not empty, `T-off_contract` is `open`; when the last entry is removed, it is `resolved`. A `lint` keeps the two in step, so a hand edit is enough. The ticket is the flow ticket of **Ticket format**: `kind: flow`, no clause.
-- **Re-contracting.** `contract-refine` reads the register. Each entry is either encoded in a contract or accepted as outside the domain, and then removed; the ticket closes only when the register is empty.
+- **Re-contracting.** `contract-refine` reads the register. Each entry is either encoded in a contract or accepted as excluded (added to **Excluded**), and then removed; the ticket closes only when the register is empty.
 - **No forgotten drift.** Every entry stays visible until it is dealt with. A file that no leaf enforces must be recorded as `uncontracted`; the lint fails until it is, and `which-contracts`/`find` exit 3 with `OFF CONTRACT`.
 
 ## Supporting documentation
@@ -277,7 +278,8 @@ A clause with no verification row, or whose file is missing, is a discrepancy.
 
 | Check | Fails when |
 |---|---|
-| Header | `name` missing or over 3 words, or not matching the file name (see **Names**); `implements` or `enforces` missing; `implements` empty without `root: yes`, or `root: yes` with parents; `enforces` empty, mixing files and contracts, or naming a path or contract that does not exist |
+| Header | `name` missing or over 3 words, or not matching the file name (see **Names**); `implements` or `enforces` missing; `implements` empty without `root: yes`, or `root: yes` with parents; `enforces` empty, mixing files and contracts (outside a folder contract), or naming a path or contract that does not exist |
+| Folders | the repository root or a first-level folder has no contract with its name; the root contract is not a root; a folder contract is not enforced by the root's, enforces a path outside its folder, or leaves a file of its folder to a contract that is not below it |
 | Graph | an edge written on one side only; a cycle; a contract in a subfolder; a file name that breaks the rules in **Names** |
 | Sections | the five sections are not present in this order (Notes may be absent), or one still holds `_to be written_` |
 | View | it holds anything but explanatory text and `mermaid` diagrams (a table, a tree, a snippet); it has no `mermaid` diagram; a diagram is horizontal (`LR`/`RL`) or has more than 4 nodes side by side (more than 5 participants in a sequence); its text is not longer than the Purpose's |
@@ -290,7 +292,7 @@ A clause with no verification row, or whose file is missing, is a discrepancy.
 | Stale files | a file in `<tests folder>/<contract id>/` that no Verification row cites |
 | References | a markdown link to a file or heading that does not exist; a path in backticks that does not exist; a `<contract id>#<clause>` that does not exist; a `file:line` whose line is past the end of the file. Code blocks are not checked. |
 | Size (`NOTE`, never a failure) | a contract over 300 lines or over 15 enforced entries with no `kept_whole`: ask whether it has independent parts (see **Large contracts**) |
-| Coverage | a file of the **Contracted domain** (not **Excluded**) that no leaf contract enforces and that is not recorded as `uncontracted` in `off_contract.md`, printed as `OFF CONTRACT` |
+| Coverage | a file of the repository (not **Excluded**) that no contract covers, by name or through a folder, and that is not recorded as `uncontracted` in `off_contract.md`, printed as `OFF CONTRACT` |
 | Off contract | `off_contract.md` has no `## Items` table or the wrong columns; a name breaks **Names** or is duplicated; a kind, a decision, a risk or an `Added` date is invalid; a file enforced by no leaf is not recorded as `uncontracted`; `T-off_contract` is not open while the register has entries, or not resolved when it is empty |
 | Docs | a document under `docs/` has no or invalid front matter; a `supports` contract does not exist; a `final` document supports nothing and is not a `reference`; a link or a quote does not resolve. The lint regenerates `docs/README.md`. |
 | Quotes | a `quote` block (see **Quotes and position**) whose clause does not exist, whose path does not exist, or whose text is not the clause's text |
@@ -300,7 +302,7 @@ Run it from the project root: `<script runner> <tests folder>/contract-tools.py 
 
 ## contract-tools
 
-One script, `contract-tools.py` in the tests folder, run from the project root. It finds the workspace through the `Contract-flow workspace:` line in `CLAUDE.md` or `AGENTS.md`, and reads the **Configuration** table above (script runner, domain, exclusions, extra types).
+One script, `contract-tools.py` in the tests folder, run from the project root. It finds the workspace through the `Contract-flow workspace:` line in `CLAUDE.md` or `AGENTS.md`, and reads the **Configuration** table above (script runner, exclusions, extra types).
 
 **Agents write prose only**: Purpose, View, Notes, and the text of tickets. Everything structured goes through the tool, and every command that edits ends by running the lint on the result, so a mistake is reported at once.
 
@@ -314,6 +316,7 @@ One script, `contract-tools.py` in the tests folder, run from the project root. 
 | `edge add\|remove <parent> <child>` | Writes `enforces` on the parent and `implements` on the child |
 | `files add\|remove <contract> <path>...` | Edits the `enforces` of a leaf |
 | `root set\|unset <contract>` | Marks or unmarks a root |
+| `folders [--missing]` | Lists the required folder contracts, which are missing, and for each how many files are named, covered as a block, off contract or not covered |
 | `clause add <contract> <name> --text T --type TYPE [--on a,b] [--proves P] [--file F] [--covers c#k] [--ticket NAME]` | Adds the Clauses row (with `--on`, required on a contract that enforces contracts, forbidden on a leaf) and the Verification row, creates a **stub that fails** for a script or `ai-check` file, and with `--ticket` opens the ticket on the new clause |
 | `clause enforced-on <contract> <name> --on a,b` | Sets the contracts a clause is enforced on; also adds the `Enforced on` column to a table that lacks it (the other clauses get `-` until set, and the lint lists them) |
 | `clause rename <contract> <old> <new>` | Renames the rows, the verification file and every `<contract>#<old>` |
@@ -324,7 +327,7 @@ One script, `contract-tools.py` in the tests folder, run from the project root. 
 | `scope add\|clear\|list` | Keeps `scope.txt` |
 | `quote <contract>#<clause>` or `quote --all <contract>` | Prints the exact text of a clause as a quote, with the `path:line` of the contract. `--chat` is for a chat reply: the reference is a markdown link that opens the contract rendered; never use it in a ticket, handoff or contract |
 | `find <words>` | Searches clauses, purposes, notes and tickets for the words; each hit is printed as a quote. Exit 3 (`OFF CONTRACT`) when nothing matches |
-| `which-contracts <path>...` or `--changed` | The leaf contracts that govern each file, with their clauses as quotes. Exit 3 (`OFF CONTRACT`) for a file of the contracted domain that no contract governs; `OUTSIDE DOMAIN` for one outside it. `--changed` checks the files changed since `HEAD` and the untracked ones |
+| `which-contracts <path>...` or `--changed` | The leaf contracts that govern each file, with their clauses as quotes. Exit 3 (`OFF CONTRACT`) for a file no contract governs; `EXCLUDED` for one the Configuration leaves out. `--changed` checks the files changed since `HEAD` and the untracked ones |
 | `check-quotes [file...]` | Checks every quote block in contracts, tickets, handoffs, supporting documents and this README against the contracts. The lint runs it on all of them |
 | `flow start <name>\|step <n> <title> [--of N]\|set [--name N] [--contract c#k] [--ticket T]\|stop` | Keeps the position of the flow in `flow.json` |
 | `header --file <path[:lines]> --why <note> ...` | Prints the position header from `flow.json` and the contracts; exit 3 and no header if a file is off contract |
@@ -357,8 +360,8 @@ The code never expires a session, while the contract says it must after 30 minut
 
 ────────────────────────────────────────────────
 📄
-- [auth_session](contracts/auth_session.md)
-- [security](contracts/security.md)
+- [auth_session](file:///home/you/project/contracts/auth_session.md)
+- [security](file:///home/you/project/contracts/security.md)
 ```
 
 **Out of contract** (`reply --outside <name>`): a decision taken outside the contracts. It is **descriptive**, not prescriptive: it names the decision, states the risk of desynchronization, and the user may continue (now, or in batch before re-contracting). The `Decision` and `Risk` come from the `off_contract` entry; the proposals are free.
@@ -376,7 +379,7 @@ The fixed price is outside the contracts; the register keeps it visible until re
 
 ────────────────────────────────────────────────
 📄
-- [billing](contracts/billing.md)
+- [billing](file:///home/you/project/contracts/billing.md)
 ```
 
 **Limits.** Nothing checks a chat reply automatically; the format printed by the tool and the rules in the skills are what keep the agent on the contracts' words. The checks that do run on their own are the lint on every document, and the **Hooks** setting for the files that change (`contract-tools which-contracts --changed` can be added there next to the lint).

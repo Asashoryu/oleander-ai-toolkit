@@ -26,7 +26,9 @@ def csp(nonce):
     cdn = "https://cdn.jsdelivr.net/npm/"
     return "; ".join([
         "default-src 'none'",
-        f"script-src 'nonce-{nonce}' {cdn}marked@12.0.2/ {cdn}mermaid@10.9.1/",
+        f"script-src 'nonce-{nonce}' {cdn}marked@12.0.2/ {cdn}mermaid@10.9.1/ {cdn}mammoth@1.8.0/",
+        "frame-src 'self'",
+        "object-src 'none'",
         "style-src 'unsafe-inline' https://fonts.googleapis.com",
         "font-src https://fonts.gstatic.com data:",
         "img-src 'self' data:",

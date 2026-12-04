@@ -197,12 +197,159 @@
       const a = Object.assign(document.createElement("a"), { href, target: "_blank", rel: "noopener noreferrer", title: href });
       return node.appendChild(a);
     }
-    const m = /([A-Za-z0-9_-]+)\.md(?:#([\w-]+))?$/.exec(href), c = m && prev.contracts.find(c => c.id === m[1]);
-    if (!c) return node.appendChild(Object.assign(document.createElement("span"), { title: href }));  // a file path: not a link
-    const a = Object.assign(document.createElement("a"), { className: "md-go", title: "apri il contratto " + c.id });
-    a.dataset.go = m[2] && c.clauses.some(k => k.name === m[2]) ? c.id + "#" + m[2] : c.id;
-    return node.appendChild(a);
+    if (!href || /^(?!file:)[a-z][a-z0-9+.-]*:/i.test(href)) return node.appendChild(Object.assign(document.createElement("span"), { title: href }));
+    let ref = href;
+    if (!/^file:/i.test(href)) try { ref = decodeURIComponent(href); } catch { /* keep it as written */ }
+    return node.appendChild(refLink(ref));
   }
+  // ---- references: a contract, `contract#clause` or a file of the project, written as a link, in backticks or bare.
+  // Each opens as a preview; the server says which names exist, so ordinary words are not turned into links
+  const known = new Map();  // name -> true | false | "asking"
+  const ID = () => prev.contracts.map(c => c.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).sort((a, b) => b.length - a.length);
+  const EXT = "py|js|mjs|ts|tsx|jsx|md|json|css|html|yml|yaml|toml|sh|txt|rs|go|java|sql|rb|php|c|h|cpp|cs|kt|swift|ini|cfg|lock|csv|xml|vue|svelte";
+  const TAIL = "(?:[:#]L?\\d+(?:-L?\\d+)?|#[\\w-]+)?";
+  function refLink(ref, label) {
+    const a = Object.assign(document.createElement("a"), { href: "#ref", className: "md-ref", title: "anteprima: " + ref });
+    a.dataset.ref = ref;
+    if (label !== undefined) a.textContent = label;
+    return a;
+  }
+  function candidates(text) {
+    const ids = ID(), out = [];
+    const re = new RegExp("(?<![\\w/.:@-])(?:" + (ids.length ? "(?:" + ids.join("|") + ")(?:\\.md)?(?:#[\\w-]+)?|" : "") +
+      "(?:\\.{0,2}/)?[\\w.-]+(?:/[\\w.-]+)+\\.\\w{1,8}" + TAIL + "|[\\w-]+\\.(?:" + EXT + ")" + TAIL + ")(?![\\w/-])", "g");
+    for (let m; (m = re.exec(text));) out.push({ at: m.index, text: m[0].replace(/[.:]+$/, "") });
+    return out;
+  }
+  function weak(t) { return /^[a-z][a-z0-9]*$/.test(t); }  // a lone lower-case word is a contract only when written as a reference
+  function linkRefs(root) {
+    const wanted = new Set();
+    const walk = node => {
+      for (const n of [...node.childNodes]) {
+        if (n.nodeType === 1) {
+          if (n.tagName === "A" || n.tagName === "PRE" || n.classList.contains("md-ref")) continue;
+          if (n.tagName === "CODE") { const t = n.textContent.trim(), c = candidates(t)[0]; if (c && c.text === t && known.get(t) !== false) swap(n, t, true); continue; }
+          walk(n);
+        } else if (n.nodeType === 3 && n.textContent.length > 2) {
+          const t = n.textContent, found = candidates(t).filter(c => !weak(c.text));
+          if (!found.length) continue;
+          const frag = document.createDocumentFragment();
+          let at = 0;
+          for (const c of found) {
+            if (known.get(c.text) !== true) { if (!known.has(c.text)) wanted.add(c.text); continue; }
+            frag.append(t.slice(at, c.at), refLink(c.text, c.text)); at = c.at + c.text.length;
+          }
+          if (at) { frag.append(t.slice(at)); n.replaceWith(frag); }
+        }
+      }
+    };
+    function swap(code, t) {
+      if (known.get(t) === true) { const a = refLink(t); code.replaceWith(a); a.append(code); } else if (!known.has(t)) wanted.add(t);
+    }
+    walk(root);
+    if (wanted.size) ask([...wanted], root);
+  }
+  function ask(names, root) {
+    names.forEach(n => known.set(n, "asking"));
+    fetch("refs?" + names.slice(0, 60).map(n => "n=" + encodeURIComponent(n)).join("&")).then(r => r.ok ? r.json() : {}).then(found => {
+      names.forEach(n => known.set(n, found[n] === true));
+      if (root.isConnected && names.some(n => found[n] === true)) linkRefs(root);
+    }).catch(() => names.forEach(n => known.delete(n)));
+  }
+  // the preview: a card beside the chat; a link inside it opens the next one, "←" goes back
+  const card = Object.assign(document.createElement("aside"), { id: "refprev", hidden: true });
+  card.setAttribute("role", "dialog"); card.setAttribute("aria-label", "anteprima");
+  document.body.appendChild(card);
+  const trail = [];
+  function placeCard() {
+    const r = dock.getBoundingClientRect(), shown = r.width > 0 && !dock.hidden, room = shown ? r.left - 24 : innerWidth - 32;
+    card.classList.toggle("sheet", room < 340);
+    card.style.left = room < 340 ? "8px" : "auto";
+    card.style.right = room < 340 ? "8px" : (shown ? innerWidth - r.left + 10 : 16) + "px";
+    card.style.width = room < 340 ? "auto" : Math.min(560, room) + "px";
+  }
+  // Word files are turned into text in the page, with the library loaded the first time one is opened
+  let mammoth = null;
+  const loadMammoth = () => mammoth || (mammoth = new Promise((ok, no) => {
+    if (window.mammoth) return ok(window.mammoth);
+    const s = Object.assign(document.createElement("script"), { src: "https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" });
+    s.onload = () => ok(window.mammoth); s.onerror = () => { mammoth = null; no(new Error("libreria non raggiungibile")); };
+    document.head.appendChild(s);
+  }));
+  function docx(d, body) {
+    body.classList.add("md"); body.textContent = "Apro il documento…";
+    Promise.all([loadMammoth(), fetch(d.raw).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error("errore " + r.status)))])
+      .then(([m, arrayBuffer]) => m.convertToHtml({ arrayBuffer }))
+      .then(res => {
+        const out = document.createDocumentFragment();
+        copy(new DOMParser().parseFromString(res.value, "text/html").body, out);  // only the elements of the list below survive
+        body.replaceChildren(out); linkRefs(body);
+      })
+      .catch(e => { body.classList.remove("md"); body.textContent = "Non riesco ad aprire il documento: " + e.message; });
+  }
+  function showCard(d, ref) {  // d: a contract or file ({text}), a folder ({entries}) or null when it is not there
+    card.hidden = false; placeCard();
+    const body = document.createElement("div"); body.className = "rp-body";
+    if (!d) body.textContent = "Non l'ho trovato nel progetto: " + ref;
+    else if (d.kind === "folder") {
+      const ul = document.createElement("ul"); ul.className = "rp-dir";
+      const row = (icon, label, ref) => { const li = ul.appendChild(document.createElement("li")); li.append(icon + " ", refLink(ref, label)); };
+      if (d.parent) row("↑", "..", "./" + d.parent);
+      d.entries.forEach(e => row(e.dir ? "📁" : "📄", e.dir ? e.name + "/" : e.name, "./" + e.path));
+      if (!d.entries.length) ul.append(Object.assign(document.createElement("li"), { textContent: "(vuota)" }));
+      body.append(ul);
+    }
+    else if (d.kind === "pdf") {
+      body.classList.add("rp-pdf");
+      body.append(Object.assign(document.createElement("iframe"), { src: d.raw, title: d.title }));
+    }
+    else if (d.kind === "image") {
+      body.classList.add("rp-img");
+      body.append(Object.assign(document.createElement("img"), { src: d.raw, alt: d.title, title: d.title }));
+    }
+    else if (d.kind === "docx") docx(d, body);
+    else if (d.kind === "binary" || d.kind === "toolarge") body.textContent = d.kind === "binary" ? "File binario: nessuna anteprima." : "File troppo grande per l'anteprima.";
+    else if (d.markdown && window.marked) { body.classList.add("md"); body.replaceChildren(markdown(d.text.replace(/^---\n[\s\S]*?\n---\n?/, "").replace(/<!--[\s\S]*?-->/g, ""))); }
+    else {
+      const pre = document.createElement("pre"), lines = d.text.split("\n");
+      lines.forEach((l, i) => { const s = document.createElement("span"); s.className = "ln"; s.dataset.n = i + 1; s.textContent = l + "\n"; pre.append(s); });
+      body.append(pre);
+    }
+    if (d && d.cut) body.append(Object.assign(document.createElement("p"), { className: "rp-cut", textContent: "… file più lungo: mostrata solo la prima parte." }));
+    const head = document.createElement("div"); head.className = "rp-head";
+    const back = Object.assign(document.createElement("button"), { textContent: "←", title: "indietro", disabled: trail.length < 2 });
+    back.dataset.rp = "back";
+    const title = Object.assign(document.createElement("b"), { textContent: d ? d.title : ref, title: d ? d.path : ref });
+    head.append(back, title);
+    if (d && d.path && d.title !== d.path) head.append(Object.assign(document.createElement("small"), { textContent: d.path }));
+    if (d && d.contract) { const g = Object.assign(document.createElement("button"), { textContent: "grafo ◎", title: "mostra nel grafo" }); g.dataset.rp = "graph"; g.dataset.id = d.contract + (d.clause ? "#" + d.clause : ""); head.append(g); }
+    const x = Object.assign(document.createElement("button"), { textContent: "×", title: "chiudi (Esc)" }); x.dataset.rp = "close";
+    head.append(x);
+    card.replaceChildren(head, body);
+    if (d && d.clause && d.markdown) {
+      const t = d.clause.toLowerCase(), h = [...body.querySelectorAll("h1,h2,h3,h4,td:first-child,strong")].find(e => e.textContent.trim().toLowerCase() === t);
+      if (h) { h.scrollIntoView({ block: "start" }); h.classList.add("rp-hit"); }
+    } else if (d && d.line) {
+      const l = body.querySelector(`.ln[data-n="${d.line}"]`);
+      if (l) { l.classList.add("rp-hit"); body.scrollTop = Math.max(0, l.offsetTop - 60); }
+    }
+    linkRefs(body);
+  }
+  function preview(ref, back) {
+    if (!back) trail.push(ref);
+    card.hidden = false; placeCard();
+    fetch("ref?p=" + encodeURIComponent(ref)).then(r => r.ok ? r.json() : null).then(d => showCard(d, ref)).catch(() => showCard(null, ref));
+  }
+  card.addEventListener("click", ev => {
+    const a = ev.target.closest(".md-ref"), b = ev.target.closest("[data-rp]");
+    if (a) { ev.preventDefault(); return preview(a.dataset.ref); }
+    if (!b) return;
+    if (b.dataset.rp === "close") { card.hidden = true; trail.length = 0; }
+    else if (b.dataset.rp === "back") { trail.pop(); preview(trail[trail.length - 1], true); }
+    else if (b.dataset.rp === "graph") window.__cf.show(document.body.dataset.mode || "graph", b.dataset.id);
+  });
+  addEventListener("keydown", ev => { if (ev.key === "Escape" && !card.hidden) { card.hidden = true; trail.length = 0; } });
+  addEventListener("resize", () => { if (!card.hidden) placeCard(); });
   function copy(from, to) {
     for (const n of from.childNodes) {
       if (n.nodeType === 3) { to.append(n.textContent); continue; }
@@ -230,7 +377,7 @@
   function plainInto(el, text) { el.classList.remove("md"); el.textContent = text; }
   function fullInto(el, kind, text) {  // the whole message: prose as markdown, when the library is there
     if (!PROSE.has(kind) || !window.marked) return plainInto(el, text);
-    el.classList.add("md"); el.replaceChildren(markdown(text));
+    el.classList.add("md"); el.replaceChildren(markdown(text)); linkRefs(el);
   }
   // the short line of the bubble: the same words without the marks
   const unmark = t => String(t).replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/(\*\*|__|`+)/g, "").replace(/(^|\s)#{1,6}\s+/g, "$1");
@@ -407,6 +554,8 @@
     }
   }
   dock.addEventListener("click", ev => {
+    const ref = ev.target.closest(".md-ref");
+    if (ref) { ev.preventDefault(); return preview(ref.dataset.ref); }
     if (ev.target.closest("a[href]")) return;  // a link opens, without folding the bubble or the history line
     const g = ev.target.closest("[data-go]");
     if (g) return window.__cf.show(document.body.dataset.mode || "graph", g.dataset.go);
@@ -533,5 +682,5 @@
     if (window.CF_AGENTS && !working && (!focus || focus.chat)) recall(focus ? focus.chat : "");
   }
   if (window.CF_LIVE && window.CF_AGENTS) recall("");
-  window.__live = { apply, agentSay, dock, chat, select, toggleLog, onFigure: null, aiOn: () => aiOn, setAi: on => setAi(on, true) };
+  window.__live = { render: (el, text) => fullInto(el, "say", text), preview, apply, agentSay, dock, chat, select, toggleLog, onFigure: null, aiOn: () => aiOn, setAi: on => setAi(on, true) };
 })();

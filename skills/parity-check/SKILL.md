@@ -35,7 +35,7 @@ Run these from the project root with the configured script runner. The tool does
 
 ## 3. Coverage (mechanical)
 
-The lint already printed it: every `OFF CONTRACT` line is a file of the contracted domain that no leaf contract enforces and that is not in `off_contract.md`. A `FAIL` for an enforced path that does not exist is a discrepancy. Report the counts the tool printed; do not compare lists by judgement.
+The lint already printed it: every `OFF CONTRACT` line is a file of the repository (not excluded) that no contract covers and that is not in `off_contract.md`. A `FAIL` for an enforced path that does not exist is a discrepancy. Report the counts the tool printed; do not compare lists by judgement.
 
 For each `OFF CONTRACT` file that is not recorded, run `contract-tools outside add <name> --kind uncontracted --decision "<what is outside>" --risk "<why it drifts>" --scope <path>`: that records it and opens or updates `T-off_contract`, so nothing is lost. Offer `contract-reverse` to contract it; when it is contracted, remove the entry.
 

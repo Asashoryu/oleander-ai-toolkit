@@ -49,7 +49,7 @@ Every word of yours about the system rests on a contract's words.
   In chat, print it with `contract-tools quote --chat <contract>#<clause>`: the reference becomes a link that opens the contract rendered, and the text is the same.
 
   ```
-  📄 quote — [auth_session#session_expires](contracts/auth_session.md) · line 42
+  📄 quote — [auth_session#session_expires](file:///home/you/project/contracts/auth_session.md) · line 42
   > The token expires after 15 minutes.
   ```
 
@@ -78,14 +78,14 @@ The code never expires a session, while the contract says it must after 30 minut
 
 ────────────────────────────────────────────────
 📄
-- [auth_session](contracts/auth_session.md)
-- [security](contracts/security.md)
+- [auth_session](file:///home/you/project/contracts/auth_session.md)
+- [security](file:///home/you/project/contracts/security.md)
 ```
 
 1. A description of the output in plain, human, concise language.
 2. A line.
 3. Numbered proposals for what to do next.
-4. At the bottom, after an empty line and a line, 📄 and the contracts (`--contract`) and the files (`--file`) involved and being worked on, one per line, each a link to its file, so a click opens it. With none, `📄 no contract involved`.
+4. At the bottom, after an empty line and a line, 📄 and the contracts (`--contract`) and the files (`--file`) involved and being worked on, one per line, each an absolute `file://` link to its file (a relative path is not clickable in a terminal), so a click opens it. With none, `📄 no contract involved`.
 
 **Out of contract** (a decision taken outside the contracts):
 
@@ -108,7 +108,7 @@ The fixed price is outside the contracts; the register keeps it visible until re
 
 ────────────────────────────────────────────────
 📄
-- [billing](contracts/billing.md)
+- [billing](file:///home/you/project/contracts/billing.md)
 ```
 
 **Every contract and every file you name is a link.** The tool links by itself, in the description and in the proposals, every contract name (also `contract#clause`) and every path of an existing file (also with `:line`), so write them plainly, spelled exactly as the contract id or the path from the project root. A path that does not exist stays plain text: check it before you cite it.
@@ -136,7 +136,7 @@ Then:
 - the user may continue, now or in batch before re-contracting; the reply uses the out-of-contract form and states the risk;
 - offer `contract-reverse` for code that exists, and `contract-refine` (or `recontract` if it needs new contracts) for a new requirement, whose `clause add --ticket` writes the clause (with `--on` the contracts it is enforced on, if the contract enforces contracts), a failing stub and its ticket together.
 
-Do not present an off-contract decision as if a clause allowed it, and do not leave it only in the conversation: the register is the trace. A document under `docs/` can explain an off-contract decision, but the entry in `off_contract.md` is the record; the document is evidence. Code outside the contracted domain (`OUTSIDE DOMAIN`) is not governed by the flow and is handled normally.
+Do not present an off-contract decision as if a clause allowed it, and do not leave it only in the conversation: the register is the trace. A document under `docs/` can explain an off-contract decision, but the entry in `off_contract.md` is the record; the document is evidence. Only what **Excluded** names (`EXCLUDED`) is not governed by the flow and is handled normally; every other file must be covered by a contract.
 
 ### Rigidity
 
@@ -144,7 +144,7 @@ The flow is strict because it contracts other workflows, which may be as flexibl
 
 - **No discrepancy is forgotten.** Every difference between a contract and the code, found by any skill or by the statement check, becomes a ticket the moment it is found, without asking. The user may change its direction or close it as `obsolete` with a reason; they cannot have it not opened. The project is not stable while a ticket is `open` or `rerouted`, or while `off_contract.md` has entries.
 - **Out of contract is allowed, but recorded.** A decision outside the contracts, including a change to governed code the user wants now, is allowed. Record it in `off_contract.md` with `outside add` and use the out-of-contract reply: it states the risk of desynchronization, and the user may continue now or in batch. Never present it as if a clause allowed it, and never leave it only in the conversation. The parity check still opens the code ticket for the contract/code mismatch; the register holds the intent to re-contract.
-- **Inside the contracts, code is never edited directly.** A request to change code that a clause governs becomes a requirement first (`contract-refine`), then a code ticket, then `mr-wolf` at step 5. Requests outside the domain are done normally. The only way out of the flow is the user stopping it, which writes a handoff.
+- **Inside the contracts, code is never edited directly.** A request to change code that a clause governs becomes a requirement first (`contract-refine`), then a code ticket, then `mr-wolf` at step 5. Requests on excluded files are done normally. The only way out of the flow is the user stopping it, which writes a handoff.
 - **Structure goes through the tool.** Tickets, clauses, edges, scope and handoff are written only with `contract-tools`; you write prose. `off_contract.md` may be edited by hand, and the lint realigns `T-off_contract`. The lint catches anything left inconsistent.
 - **Keep your place.** Run `contract-tools summary` when the flow starts and after every step, and read its state instead of rereading all tickets. The scope is kept in `scope.txt` (`contract-tools scope add`) and the position in `flow.json` (`contract-tools flow`), not in your memory.
 
@@ -160,7 +160,7 @@ The flow is strict because it contracts other workflows, which may be as flexibl
 - Look for `Contract-flow workspace: <path>` in `CLAUDE.md`/`AGENTS.md`, then for a `README.md` containing `<!-- contract-flow-workspace -->`. Show the user what you found and ask them to confirm.
 - **Tool version.** Run `python3 -I <tests folder>/contract-tools.py --version` and the same on the copy shipped in the `templates/` folder of the `contract-init` skill. If the project has no `contract-tools.py` (an old `contract-lint.py`), the command fails, or the number is lower, say that the workspace is out of date and offer `contract-init` in update mode before anything else. If the user declines, continue, and say that the checks may not match this workflow.
 - If none exists, invoke `contract-init`. Then:
-  - the project has code: split the contracted domain into parts a reader can study in one go (with the user), invoke `contract-reverse` on each part, then `recontract` to add the parents above them (and contracts for requirements not yet in the code)
+  - the project has code: split the repository (less what is excluded) into parts a reader can study in one go (with the user), invoke `contract-reverse` on each part, then `recontract` to add the parents above them (and contracts for requirements not yet in the code)
   - no code yet: invoke `recontract` to build the graph from requirements (or write leaves first and add parents later)
 - Then go to step 3 with the whole graph as scope.
 - If a skill stops because the job belongs to another one (structure vs content vs documenting code), invoke that one.

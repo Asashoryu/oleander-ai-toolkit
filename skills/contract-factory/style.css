@@ -3,7 +3,7 @@
   --paper: #FFF4E0; --paper-2: #F7E7C6; --card: #FFFCF4; --white: #FFFFFF; --ink: #141414;
   --text-2: #33312C; --text-3: #55514A; --border: #D9CFBB;
   --tomato: #FF5B3A; --blue: #2D5BFF; --yellow: #FFC93C; --mint: #7FD9A8; --soft: #FFE59A;
-  --accent: #2850F5; --ok: #17663A; --bad: #B3261E;
+  --accent: #2850F5; --link: #2850F5; --link-hover: #1536B8; --ok: #17663A; --bad: #B3261E;
   --root: #FFC93C; --mid: #9FB4FF; --leaf: #7FD9A8;
   --grid-dot: rgba(20,20,20,.2);
   --line: 2px solid var(--ink); --sh1: 2px 2px 0 var(--ink); --sh2: 4px 4px 0 var(--ink); --sh3: 6px 6px 0 var(--ink);
@@ -76,7 +76,12 @@ main { max-width: 1280px; margin: 0 auto; padding: 22px 24px 120px; display: fle
 .md h3, .md h4 { color: var(--ink); text-transform: none; letter-spacing: 0; font: 700 15px var(--ui); }
 .md h3::after { display: none; }
 .md code { font: 12.5px var(--mono); background: var(--paper-2); padding: 1px 5px; border-radius: 4px; }
-.md a, .purpose a, .ref { color: var(--accent); font-weight: 600; text-decoration: none; border-bottom: 1.5px solid currentColor; cursor: pointer; }
+.md a, .purpose a, .ref { color: var(--link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; cursor: pointer; }
+.md a:hover, .purpose a:hover, .ref:hover { color: var(--link-hover); text-decoration-thickness: 2px; }
+/* the clauses a View cites: green when it is a clause of the parent that this contract enforces, yellow when it is its own; the full name is the hover */
+.md a.cite, .purpose a.cite { color: inherit; text-decoration: none; padding: 0 3px; border-radius: 3px; background: #c9eebb; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.md a.cite.y, .purpose a.cite.y { background: #ffe27a; }
+.md a.cite:hover, .purpose a.cite:hover { filter: brightness(.92); }
 .md a code { background: none; padding: 0; color: inherit; }
 .md table { border-collapse: collapse; margin: 8px 0; } .md td, .md th { border: 1.5px solid var(--ink); padding: 4px 8px; text-align: left; }
 .diagram { margin: 14px 0; padding: 14px; background: var(--white); border: var(--line); border-radius: 10px; box-shadow: var(--sh1); overflow-x: auto; text-align: center; }
@@ -738,5 +743,45 @@ body:has(#gpanel.open) #chibi:not([data-chat]) :is(.bubble,.blog){display:none}
 #chibi .md table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
 #chibi .md th, #chibi .md td { padding: 2px 7px; border: 1px solid var(--ink); text-align: left; overflow-wrap: normal; }
 #chibi .md hr { border: 0; border-top: 2px dashed var(--border); }
-#chibi .md a { color: var(--accent); text-decoration: underline; cursor: pointer; }
+#chibi .md a { color: var(--link); text-decoration: underline; cursor: pointer; }
 #chibi .hi .hf.md { white-space: normal; min-width: 0; }
+
+/* references of the chat: a link that opens a preview beside it */
+.md-ref { color: var(--link); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; border-radius: 3px; }
+.md-ref:hover { background: #ffe27a; }
+.md-ref code { background: none; }
+#refprev { position: fixed; bottom: 8px; z-index: 45; max-height: calc(100vh - 24px); display: flex; flex-direction: column; box-sizing: border-box;
+  background: var(--white); border: var(--line); border-radius: 12px; box-shadow: 5px 5px 0 var(--ink); overflow: hidden; font: 12.5px/1.45 var(--ui); }
+#refprev[hidden] { display: none; }
+#refprev .rp-head { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-bottom: var(--line); background: #ffe27a; flex: none; }
+#refprev .rp-head b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#refprev .rp-head small { flex: 1; min-width: 0; opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); direction: rtl; text-align: left; }
+#refprev .rp-head b + button { margin-left: auto; }
+#refprev .rp-head button { font: inherit; border: var(--line); border-radius: 7px; background: var(--white); padding: 1px 8px; cursor: pointer; flex: none; }
+#refprev .rp-head button:hover:not(:disabled) { background: #fff3c4; }
+#refprev .rp-head button:disabled { opacity: .35; cursor: default; }
+#refprev .rp-body { padding: 10px 12px; overflow: auto; min-height: 0; overflow-wrap: anywhere; user-select: text; }
+#refprev .rp-body.md > :first-child { margin-top: 0; }
+#refprev .rp-body.md :is(p, ul, ol, pre, table, blockquote) { margin: 0 0 8px; }
+#refprev .rp-body.md :is(h1, h2, h3, h4) { margin: 12px 0 5px; font: 700 13px/1.3 var(--ui); }
+#refprev .rp-body.md h1 { font-size: 15px; }
+#refprev .rp-body.md table { border-collapse: collapse; font-size: 11.5px; }
+#refprev .rp-body.md :is(th, td) { border: 1px solid #0003; padding: 2px 6px; vertical-align: top; }
+#refprev .rp-body pre { margin: 0; font: 11.5px/1.5 var(--mono); white-space: pre; overflow: visible; counter-reset: ln; }
+#refprev .rp-body .ln::before { content: attr(data-n); display: inline-block; width: 3.2em; margin-right: 8px; text-align: right; opacity: .4; user-select: none; }
+#refprev .rp-body .md pre, #refprev .rp-body.md pre { overflow: auto; background: #0000000a; padding: 6px 8px; border-radius: 6px; font: 11.5px/1.5 var(--mono); }
+#refprev .rp-hit { background: #ffe27a; border-radius: 3px; }
+#refprev .rp-cut { opacity: .6; font-style: italic; }
+#refprev.sheet { max-height: 70vh; }
+@media (prefers-reduced-motion: no-preference) { #refprev:not([hidden]) { animation: rpin .16s ease-out; } }
+@keyframes rpin { from { opacity: 0; transform: translateY(6px); } }
+.files button.file { font: 12px var(--mono); padding: 3px 8px; background: var(--paper-2); border: 1.5px solid var(--ink); border-radius: 6px; color: inherit; cursor: pointer; }
+.files button.file:hover { background: #ffe27a; }
+#refprev .rp-dir { list-style: none; margin: 0; padding: 0; font-family: var(--mono); font-size: 12px; }
+#refprev .rp-dir li { padding: 2px 0; }
+#refprev .rp-body.rp-pdf { padding: 0; display: flex; }
+#refprev .rp-body.rp-pdf iframe { flex: 1; width: 100%; height: 72vh; border: 0; background: #fff; }
+#refprev .rp-body.rp-img { text-align: center; background: repeating-conic-gradient(#0000000d 0 25%, #0000 0 50%) 0 0 / 16px 16px; }
+#refprev .rp-body.rp-img img { max-width: 100%; height: auto; image-rendering: auto; }
+#cite-tip { position: fixed; z-index: 80; pointer-events: none; padding: 3px 8px; border-radius: 6px; background: var(--ink); color: var(--white); font: 11.5px/1.3 var(--mono); white-space: nowrap; box-shadow: 2px 2px 0 #0003; }
+#cite-tip[hidden] { display: none; }

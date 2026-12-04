@@ -6,7 +6,7 @@
     python3 -I build.py start [--agents] [--control] [--port 8765] [--open]      live pages of all registered projects
     python3 -I build.py list | remove-path [FOLDER] | password
 
-Without --data it runs `contract-tools export` (the copy shipped with contract-init) in the project root.
+Without --data it runs `contract-tools export` (the copy shipped with reinit) in the project root.
 `start` runs the one server of this computer (hub.py), which listens on 127.0.0.1 only (access.py says
 who is answered; `password` sets a password). The server watches the workspace (contracts, tickets, flow.json, scope.txt) once a second,
 runs the export again when a file changes, and pushes the new data to every open page (Server-Sent Events).
@@ -45,7 +45,7 @@ from herdr import AdapterError, Herdr  # noqa: E402
 
 ADAPTERS = {"herdr": Herdr}  # terminals the control bar can drive
 BOOT = str(time.time_ns())  # changes at every server start: an open page reloads when it sees a new one
-TOOLS = HERE.parent / "contract-init" / "templates" / "contract-tools.py"
+TOOLS = HERE.parent / "reinit" / "templates" / "contract-tools.py"
 
 
 def export(root):

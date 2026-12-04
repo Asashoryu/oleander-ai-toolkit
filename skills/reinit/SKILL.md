@@ -1,9 +1,9 @@
 ---
-name: contract-init
-description: Set up a contract-flow workspace in a project, with its contracts, tickets and handoff folders, a tests folder for verifications and the contract lint, and a README explaining the flow, the contract format and the configuration. Also updates an existing workspace to the current tool and README after the toolkit changed. Use when starting contract-flow in a new project, changing its configuration, or bringing an older workspace up to date.
+name: reinit
+description: Initialise contract-flow in a project from zero, or enforce the new version of contract-flow on a project that already has it. Sets up the workspace (contracts, tickets and handoff folders, a tests folder with the contract tool, a README explaining the flow, the contract format and the configuration), changes its configuration, or brings an existing workspace to the current tool, rules and skill names. Use when starting contract-flow in a project, after the toolkit changed, or to change the configuration.
 ---
 
-# Contract init
+# Reinit
 
 Sets up the workspace that the contract-flow skills share. It configures and explains the flow; it does not write contracts.
 
@@ -45,7 +45,7 @@ Copy `templates/contract-tools.py` into the tests folder, `templates/off_contrac
 
 Add `Contract-flow workspace: <workspace>` to the project's `CLAUDE.md` (create it if missing; also `AGENTS.md` if the project has one) so new sessions find it.
 
-Then run `python3 -I <tests folder>/contract-tools.py folders` and tell the user which folder contracts are required (the root and the first-level folders) and what each would cover; ask whether generated or third-party folders belong in **Excluded**.
+Then run `python3 -I <tests folder>/contract-tools.py folders` and tell the user what each first-level folder holds and which contracts cover it; ask whether generated or third-party folders belong in **Excluded**. How contracts are organised is the user's choice, made when they are written (`restructure`): the only required one is the root contract.
 
 ## 4. Hand over
 
@@ -60,5 +60,5 @@ Brings a workspace made with an older toolkit to the current one. It never rewri
 3. **README, register and docs.** An old `Contracted domain` row is dropped: what it did not list is now covered too, so propose for **Excluded** what should stay out, and confirm it.
    Then: Replace everything above and below the **Configuration** section with the current `templates/README.md`, keeping the values already in the table. Rewrite those values in the form the tool reads (paths in backticks, folders ending in `/`, the script runner as one command in backticks, `none` where nothing applies). For a setting the old table does not have, or whose value cannot be read (**Excluded**, **Script runner**), propose a value from the project and ask the user to confirm it, as in step 2 of the setup questions. If the workspace has no `off_contract.md`, copy `templates/off_contract.md` into it; if it has one, keep it. If it has no `docs/`, create it and copy `templates/docs/README.md` into it; if it exists, keep it. List any supporting documents still outside `docs/` and propose moving them in, with confirmation; record the exceptions in **Existing documentation**. Existing documents already in `docs/` need the front matter (`title`, `kind`, `supports`, `date`, `status`): the lint lists the ones that lack it.
 4. **Project files.** Check that `CLAUDE.md` (and `AGENTS.md` if it exists) still has the `Contract-flow workspace:` line.
-5. **Check.** Run `python3 -I <tests folder>/contract-tools.py lint` from the project root and show the result. A contract or ticket in an older format will fail it: that is expected. The usual causes are the root or first-level folders without their contract (see **Folders mirrored** in the README; `contract-tools folders --missing`), a View with a table, a tree or a snippet, a horizontal diagram, a contract that enforces contracts without its `Enforced on` column, a View that does not cite its clauses, and a supporting document without valid front matter or with a `supports` that names a missing contract. Do not fix them here; list them and say that `/contract-flow` will route them to `contract-refine`, and the parity check will open the tickets.
+5. **Check.** Run `python3 -I <tests folder>/contract-tools.py lint` from the project root and show the result. A contract or ticket in an older format will fail it: that is expected. The usual causes are a missing root contract, a View with a table, a tree or a snippet, a horizontal diagram, a contract that enforces contracts without its `Enforced on` column, a View that does not cite its clauses, and a supporting document without valid front matter or with a `supports` that names a missing contract. Do not fix them here; list them and say that `/contract-flow` will route them to `recontract`, and the parity check will open the tickets.
 6. **Hand over.** List what was replaced, what was kept, and the number of problems the lint found.

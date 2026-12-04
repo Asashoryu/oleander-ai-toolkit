@@ -1,11 +1,11 @@
 ---
-name: contract-reverse
-description: Write one detailed contract from sources you list (code files, existing documents, other contracts). Reads every source, then produces a readable, complete contract in the fixed template, told in plain language and shown with diagrams, with a verification for every clause. Repeat it for each part of a repository, then group the results with recontract. Use to contract existing code, an off-contract file, or documentation that should become a contract.
+name: contractualize
+description: Write one detailed contract from sources you list (code files, existing documents, other contracts). Reads every source, then produces a readable, complete contract in the fixed template, told in plain language and shown with diagrams, with a verification for every clause. Repeat it for each part of a repository, then group the results with restructure. Use to contract existing code, an off-contract file, or documentation that should become a contract.
 ---
 
-# Contract reverse
+# Contractualize
 
-Turns a list of **sources** into **one** contract. The sources are the source of truth here: the contract describes what they say or do today, in full, so that a person can understand the part without opening them. To cover a larger part of a repository, the flow calls this skill once per part, and then `recontract` groups the resulting contracts under parents.
+Turns a list of **sources** into **one** contract. The sources are the source of truth here: the contract describes what they say or do today, in full, so that a person can understand the part without opening them. To cover a larger part of a repository, the flow calls this skill once per part, and then `restructure` arranges the resulting contracts under parents.
 
 While the flow is active, your replies and reports use the format of `contract-flow` (**Reply format**), printed by `contract-tools reply`.
 
@@ -35,7 +35,7 @@ Do not summarise early. A source you skimmed is a source you will under-document
 ## 2. Propose the contract
 
 Show the user, without writing yet:
-- the contract's ID, name, one-line purpose, and the contracts it should `implement` (existing ones; if none fits yet it stays an orphan until `recontract` adds a parent)
+- the contract's ID, name, one-line purpose, and the contracts it should `implement` (existing ones; if none fits yet it stays an orphan until `restructure` adds a parent)
 - the files it will enforce (a leaf enforces only files). A file nobody should contract is proposed for **Excluded** in the configuration, with the reason.
 - its clauses (name and one line each) and the verification type proposed for each (`unit`, `interface`, `integration`, `end-to-end`, `script` or `ai-check`)
 

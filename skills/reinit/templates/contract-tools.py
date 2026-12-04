@@ -9,12 +9,12 @@ Commands
     lint                          check every contract and ticket, regenerate links blocks and INDEX.md
     verify [--contract ID ...]    run every scripted verification, report ai-check and covered-by as to judge
     ticket new|log|status|direction|reopen|list|sweep
-    folders [--missing]           the contract the root and each first-level folder require, and what each covers
+    folders                       who covers the root and each first-level folder, and how closely
     outside add|edit|remove|list|sync  the off_contract register and its flow ticket
     doc new|list                  the supporting documents under docs/, and their generated index
     clause add|enforced-on|rename|remove  edit the Clauses and Verification tables and the verification files
     edge add|remove               write an implements/enforces edge on both sides
-    files add|remove              add or remove a file in the `enforces` of a leaf contract
+    files add|remove              add or remove a file in the `enforces` of a contract
     contract new|rename           create a skeleton, or rename a contract everywhere
     root set|unset                mark a contract as a root
     scope add|clear|list          the contracts and files touched in this flow (scope.txt)
@@ -43,12 +43,11 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-VERSION = 27  # raise it whenever this tool or the README format changes
+VERSION = 29  # raise it whenever this tool or the README format changes
 TYPES = {"unit", "interface", "integration", "end-to-end", "script", "ai-check", "covered-by"}
 SCRIPT_TYPES_NOT = {"ai-check", "covered-by"}
 SECTIONS = ["Purpose", "View", "Clauses", "Verification", "Notes"]
 NAME = re.compile(r"^[a-z0-9]+(_[a-z0-9]+){0,2}$")
-FOLDER_ID = re.compile(r"^[a-z0-9]+(_[a-z0-9]+)*$")  # a folder contract takes the folder's name, however long
 ROOT_ID = "sistema"  # the contract of the repository root, unless the Configuration names another
 NOT_FOLDERS = {"__pycache__", "node_modules"}
 OFF_FILE = "off_contract.md"
@@ -322,29 +321,25 @@ class Ctx:
         v = self.config.get("Script runner", "").strip().strip("`")
         return shlex.split(v) if v and "{{" not in v else None
 
+    def root_id(self):
+        """The contract every repository has: `sistema`, or the one the Configuration names."""
+        named = self.config.get("Root contract", "").strip().strip("`")
+        return named if NAME.match(named) else ROOT_ID
+
     def folders(self):
-        """{folder: contract ID} for the repository root ("") and each first-level folder holding files to cover: the only contracts the repository's shape requires, so that they stay few. The contract
-        takes the folder's name."""
+        """{folder: contract ID} for the repository root ("") and the first-level folders: the contract that would take the folder's name. Nothing requires one; the root's is the root contract."""
         if self._folders is None:
             self._folders = {}
             files = domain_files(self)
             if files:
-                root = self.config.get("Root contract", "").strip().strip("`")
-                root = root if FOLDER_ID.match(root) else ROOT_ID
-                self._folders[""], used = root, {root}
-                top = {f.split("/")[0] for f in files if "/" in f}
-                for folder in sorted(d for d in top if not d.startswith(".") and d not in NOT_FOLDERS):
-                    base = cid = name_id(folder) or "folder"
-                    n = 1
-                    while cid in used:
-                        n += 1
-                        cid = f"{base}_{n}"
-                    self._folders[folder] = cid
-                    used.add(cid)
+                self._folders[""] = self.root_id()
+                for folder in sorted({f.split("/")[0] for f in files if "/" in f}):
+                    if not folder.startswith(".") and folder not in NOT_FOLDERS:
+                        self._folders[folder] = name_id(folder)
         return self._folders
 
     def folder_of(self, cid):
-        """The folder a contract mirrors ("" is the repository root), or None."""
+        """The folder a contract is named after ("" is the repository root), or None."""
         return next((d for d, c in self.folders().items() if c == cid), None)
 
     def cpath(self, cid):
@@ -433,11 +428,10 @@ def lint_contract(ctx, path, cid, ids, errors):
         err("no front matter")
         return None
     fm["_text"] = text
-    folder = ctx.folder_of(cid)
-    if not (FOLDER_ID if folder is not None else NAME).match(cid):
+    if not NAME.match(cid):
         err("file name must be 1-3 words of a-z, 0-9, joined by `_`")
     name = fm.get("name", "")
-    if not isinstance(name, str) or not name or (folder is None and len(name.split()) > 3):
+    if not isinstance(name, str) or not name or len(name.split()) > 3:
         err("`name` is missing or longer than 3 words")
     elif name_id(name) != cid:
         err(f"`name` «{name}» does not match the file name: the file of this name is `{name_id(name)}.md`. "
@@ -459,8 +453,6 @@ def lint_contract(ctx, path, cid, ids, errors):
         err("`enforces` is empty: a contract always enforces something")
     paths = [e for e in enforces if is_path(e)]
     subs = [e for e in enforces if not is_path(e)]
-    if paths and subs and folder is None:
-        err("`enforces` mixes files and contracts: only the contract of a folder may (see `folders`)")
     for p in paths:
         if not (ctx.root / p).exists():
             err(f"enforced path does not exist: {p}")
@@ -468,8 +460,8 @@ def lint_contract(ctx, path, cid, ids, errors):
         if c not in ids:
             err(f"enforces an unknown contract: {c}")
     fm["_leaf"] = bool(paths) and not subs
-    fm["_folder"] = folder
-    mixed = bool(paths) and bool(subs) and folder is not None
+    fm["_folder"] = ctx.folder_of(cid)
+    mixed = bool(paths) and bool(subs)
 
     secs = sections(body)
     titles = [t for t, _ in secs]
@@ -523,11 +515,11 @@ def lint_contract(ctx, path, cid, ids, errors):
     has_on, on = clause_on_table(content["Clauses"])
     fm["_on"] = on
     if not fm["_leaf"]:
-        if not has_on:
+        if not has_on and not mixed:
             err("the Clauses table of a contract that enforces contracts needs a third column `Enforced on` (`contract-tools clause enforced-on`)")
         else:
             for n in clauses:
-                if not on.get(n) and not mixed:  # a folder's clause may bind only its own files
+                if not on.get(n) and not mixed:  # a clause may bind only the files enforced here
                     err(f"clause `{n}` is not enforced on any contract: list them in `Enforced on`")
     elif any(on.values()):
         err("a contract that enforces files has no `Enforced on`: its clauses are enforced on its files")
@@ -574,6 +566,17 @@ def descendants(fms, cid):
     return seen
 
 
+def ancestors(fms, cid):
+    """Every contract that `cid` implements, directly or through other contracts."""
+    seen, todo = set(), list(fms.get(cid, {}).get("implements") or [])
+    while todo:
+        c = todo.pop()
+        if c not in seen:
+            seen.add(c)
+            todo += fms.get(c, {}).get("implements") or []
+    return seen
+
+
 def lint_graph(fms, errors):
     """Symmetry, cycles, covered-by references. Return the level of every contract."""
     for cid, fm in fms.items():
@@ -589,7 +592,7 @@ def lint_graph(fms, errors):
             for m in re.finditer(r"(?:(🟢|🟡)\s*)?(?:\[`([a-z0-9_]+#[a-z0-9_]+)`\]\([^)]*\)|`([a-z0-9_]+#[a-z0-9_]+)`)", strip_fences(view)):
                 marks.setdefault(m.group(2) or m.group(3), []).append(m.group(1))
             want = {f"{cid}#{n}": OWN_MARK for n in fm.get("_clauses") or []}
-            for p in fm.get("implements") or []:
+            for p in sorted(ancestors(fms, cid)):
                 for n, ids in (fms.get(p, {}).get("_on") or {}).items():
                     if cid in ids:
                         want[f"{p}#{n}"] = PARENT_MARK
@@ -601,14 +604,13 @@ def lint_graph(fms, errors):
                 elif any(g != mark for g in got):
                     errors.append(f"{cid}: `{ref}` is {kind}: write {mark} before it, not {next(g or 'nothing' for g in got if g != mark)}")
         if "_text" in fm:
-            allowed = {cid, *(fm.get("implements") or [])}
+            allowed = {cid} | ancestors(fms, cid)
             for title, body in sections(prose(fm["_text"])):
                 if title == "Verification":  # `covered-by` cites the clauses of the enforced contracts
                     continue
                 for ref in dict.fromkeys(re.findall(r"`([a-z0-9_]+)#[a-z0-9_]+`", body)):
                     if ref in fms and ref not in allowed:
-                        errors.append(f"{cid}: {title} cites a clause of {ref}, which {cid} does not implement: only its own clauses and those of the contracts it implements may be cited; remove the reference")
-        children = {c for c in fm.get("enforces") or [] if not is_path(c)}
+                        errors.append(f"{cid}: {title} cites a clause of {ref}, which {cid} does not implement: only its own clauses and those of the contracts above it may be cited; remove the reference")
         below = descendants(fms, cid)
         for n, ids in (fm.get("_on") or {}).items():
             for c in ids:
@@ -621,8 +623,8 @@ def lint_graph(fms, errors):
             if m0 and fm.get("_on", {}).get(n) and m0.group(1) not in fm["_on"][n]:
                 errors.append(f"{cid}: `{n}` is covered-by `{ref}`, but {m0.group(1)} is not in its `Enforced on`")
             m = re.match(r"^([a-z0-9_]+)#([a-z0-9_]+)$", ref)
-            if not m or m.group(1) not in children or m.group(2) not in (fms[m.group(1)].get("_clauses") or []):
-                errors.append(f"{cid}: `{n}` is covered-by `{ref}`, which is not a clause of an enforced contract")
+            if not m or m.group(1) not in below or m.group(2) not in (fms[m.group(1)].get("_clauses") or []):
+                errors.append(f"{cid}: `{n}` is covered-by `{ref}`, which is not a clause of a contract below")
     level, state = {}, {}
 
     def visit(c, chain):
@@ -681,7 +683,7 @@ def paths_of(fm):
 
 
 def governed_paths(fms):
-    """The files and folders enforced by leaves and by folder contracts."""
+    """The files and folders any contract enforces."""
     return [e for fm in fms.values() for e in paths_of(fm)]
 
 
@@ -690,46 +692,16 @@ def domain_files(ctx):
     return [f for f in project_files(ctx) if in_domain(ctx, f)]
 
 
-def lint_folders(ctx, fms, entries, errors):
-    """The top of the graph mirrors the repository: its root and each first-level folder to cover have a contract
-    with their name; the root enforces the folders' contracts, and each of them covers everything in its folder.
-    Return the folders left out because off_contract records them."""
-    fmap, left = ctx.folders(), []
-    files = domain_files(ctx)
-    scopes = [t.strip().strip("`") for e in entries if e["kind"] == "uncontracted" for t in re.split(r"[,\s]+", e.get("scope") or "")]
-    for folder, cid in sorted(fmap.items()):
-        label = f"{folder}/" if folder else "the repository root"
-        if cid not in fms:
-            if folder and any(t and under(folder, t) for t in scopes):
-                left.append(folder)
-            elif not ctx.cpath(cid).exists():
-                errors.append(f"FOLDER {label}: no contract `{cid}`; the root and each first-level folder have a contract with their name (`contract-tools folders`)")
-            continue
-        fm = fms[cid]
-        if not folder:
-            if fm.get("root") != "yes":
-                errors.append(f"{cid}: the contract of the repository root must be a root (`root set {cid}`)")
-        else:
-            parent = fmap[folder.rpartition("/")[0]]
-            if parent in fms and cid not in (fms[parent].get("enforces") or []):
-                errors.append(f"{parent}: does not enforce {cid}, the contract of its folder {folder}/ (`edge add {parent} {cid}`)")
-        inner = [d for d in fmap if d and d.rpartition("/")[0] == folder]
-        for p in paths_of(fm):
-            q = (p[2:] if p.startswith("./") else p).rstrip("/")
-            q = "" if q == "." else q
-            if folder and not under(q, folder):
-                errors.append(f"{cid}: enforces {p}, outside its folder {folder}/")
-            elif q == folder and inner:
-                errors.append(f"{cid}: enforces the whole folder {p}, which has subfolders: enforce its files and the subfolders' contracts")
-            elif any(under(q, d) for d in inner):
-                errors.append(f"{cid}: enforces {p}, which belongs to the contract of its subfolder")
-        below = [g for c in {cid} | descendants(fms, cid) if c in fms for g in paths_of(fms[c])]
-        for f in files:
-            mine = f.startswith(folder + "/") if folder else "/" not in f
-            if mine and not any(under(f, g) for g in below) \
-                    and any(under(f, g) for g in governed_paths(fms)):
-                errors.append(f"{cid}: the file {f} of its folder is enforced elsewhere: enforce it here or in a contract below")
-    return left
+def lint_root(ctx, fms, errors):
+    """The one shape the graph must have: the repository has its root contract."""
+    cid = ctx.root_id()
+    if not domain_files(ctx):
+        return
+    if cid in fms:
+        if fms[cid].get("root") != "yes":
+            errors.append(f"{cid}: the contract of the repository must be a root (`root set {cid}`)")
+    elif not ctx.cpath(cid).exists():
+        errors.append(f"ROOT: no contract `{cid}`; every repository has its root contract")
 
 
 def coverage(ctx, fms, entries):
@@ -981,7 +953,7 @@ def lint_off(ctx, ids, fms, errors):
         for token in re.split(r"[,\s]+", entry["scope"]):
             token = token.strip().strip("`")
             if token and any(under(token, g) for g in governed):
-                errors.append(f"{OFF_FILE}: `{entry['name']}` is recorded as uncontracted but a leaf enforces {token}; remove it when the contract covers it")
+                errors.append(f"{OFF_FILE}: `{entry['name']}` is recorded as uncontracted but a contract enforces {token}; remove it when the contract covers it")
     p = off_path(ctx)
     if p.exists():
         check_refs(ctx, p.read_text(encoding="utf-8"), p, OFF_FILE, ids, fms, errors)
@@ -1369,7 +1341,7 @@ def run_lint(ctx, quiet=False):
     lint_docs(ctx, ids, fms, errors)
     lint_tickets(ctx, fms, ids, errors)
     errors += check_quotes(ctx, quote_files(ctx))
-    left = lint_folders(ctx, fms, entries, errors)
+    lint_root(ctx, fms, errors)
     uncovered, unrecorded = coverage(ctx, fms, entries)
     for f in unrecorded:
         errors.append(f"OFF CONTRACT {f}: not enforced by any contract and not in {OFF_FILE}; add it with `outside add --kind uncontracted --scope {f}`")
@@ -1379,8 +1351,6 @@ def run_lint(ctx, quiet=False):
         for f in uncovered:
             if off_for_file(entries, f) is not None:
                 print("OFF CONTRACT", f, "is recorded in", OFF_FILE)
-        for d in left:
-            print("OFF CONTRACT folder", d + "/", "has no contract and is recorded in", OFF_FILE)
         for n in size_notes(fms):
             print("NOTE ", n)
         print(f"{len(ids)} contracts checked, {len(errors)} problems, {len(entries)} off-contract entries, "
@@ -1665,7 +1635,7 @@ def cmd_outside(ctx, a):
             governed = governed_paths(fms)
             tokens = [t.strip().strip("`") for t in re.split(r"[,\s]+", a.scope or "") if t.strip()]
             if any(under(t, g) for t in tokens for g in governed):
-                sys.exit(f"a leaf already enforces {a.scope}: do not record it as uncontracted")
+                sys.exit(f"a contract already enforces {a.scope}: do not record it as uncontracted")
         entries.append({"name": a.name, "kind": a.kind, "decision": clean_cell(a.decision, "decision"),
                         "risk": clean_cell(a.risk, "risk"), "scope": clean_cell(a.scope, "scope") or "-",
                         "added": today()})
@@ -1912,21 +1882,17 @@ def cmd_files(ctx, a):
 
 
 def cmd_folders(ctx, a):
-    """What each required folder contract really covers: how many files are named one by one, how many only as part of
-    a folder enforced as a block (where nothing says each of them was looked at), and how many are left out."""
+    """Who covers the repository root and each first-level folder: how many files are named one by one, how many only as
+    part of a folder enforced as a block (where nothing says each of them was looked at), and how many are left out."""
     fmap = ctx.folders()
     if not fmap:
-        print("no file to cover: no folder requires a contract")
+        print("no file to cover")
         return 0
     _, fms, _ = load_all(ctx)
     entries, _ = read_off(ctx)
-    files, governed, missing = domain_files(ctx), governed_paths(fms), 0
+    files, governed = domain_files(ctx), governed_paths(fms)
     strip = lambda g: (g[2:] if g.startswith("./") else g).rstrip("/")
-    for folder, cid in sorted(fmap.items()):
-        there = ctx.cpath(cid).exists()
-        missing += not there
-        if a.missing and there:
-            continue
+    for folder in sorted(fmap):
         mine = [f for f in files if (f.startswith(folder + "/") if folder else "/" not in f)]
         named = [f for f in mine if any(strip(g) == f for g in governed)]
         blocks = {}
@@ -1937,12 +1903,13 @@ def cmd_folders(ctx, a):
                     blocks[g] = blocks.get(g, 0) + 1
         out = [f for f in mine if not any(under(f, g) for g in governed)]
         off = sum(off_for_file(entries, f) is not None for f in out)
-        print(f"{'ok     ' if there else 'MISSING'} {folder + '/' if folder else './'}  contract {cid}: {len(mine)} files, "
-              f"{len(named)} named, {sum(blocks.values())} as a block, {off} off contract, {len(out) - off} not covered")
+        who = sorted(c for c, fm in fms.items() if any(under(f, g) for g in paths_of(fm) for f in mine))
+        print(f"{folder + '/' if folder else './'}  {len(mine)} files: {len(named)} named, {sum(blocks.values())} as a block, "
+              f"{off} off contract, {len(out) - off} not covered")
+        print(f"          covered by {', '.join(who) or 'no contract'}")
         for g, n in sorted(blocks.items(), key=lambda kv: -kv[1])[:5]:
             by = ", ".join(c for c, fm in sorted(fms.items()) if g in paths_of(fm))
             print(f"          block {g} ({n} files) enforced by {by}")
-    print(f"{len(fmap)} folder contracts required, {missing} missing")
     return 0
 
 
@@ -1993,7 +1960,7 @@ def set_enforced_on(text, updates):
 
 def cmd_contract(ctx, a):
     if a.kcmd == "new":
-        if not (FOLDER_ID if ctx.folder_of(a.id) is not None else NAME).match(a.id):
+        if not NAME.match(a.id):
             sys.exit("contract ID must be 1-3 words of a-z, 0-9, joined by _")
         if name_id(a.name) != a.id:
             sys.exit(f"the name «{a.name}» gives the ID `{name_id(a.name)}`, not `{a.id}`: the file name and the name must match")
@@ -2031,7 +1998,7 @@ def cmd_contract(ctx, a):
         f.write_text(text, encoding="utf-8")
     else:
         old, new = a.old, a.new
-        if not (FOLDER_ID if ctx.folder_of(new) is not None else NAME).match(new) or (new != old and ctx.cpath(new).exists()):
+        if not NAME.match(new) or (new != old and ctx.cpath(new).exists()):
             sys.exit("the new ID must be 1-3 words of a-z, 0-9, joined by _, and unused")
         _, otext, ofm = read_fm(ctx, old)
         name = a.name or (ofm.get("name") if name_id(ofm.get("name") or "") == new else id_name(new))
@@ -2368,7 +2335,7 @@ def in_domain(ctx, f):
 
 
 def governors(ctx, fms, f):
-    """Leaf contracts that enforce a file, or files inside a folder, or the folder containing it."""
+    """Contracts that enforce a file, or files inside a folder, or the folder containing it."""
     return sorted(cid for cid, fm in fms.items() if any(under(f, g) or under(g, f) for g in paths_of(fm)))
 
 
@@ -2487,7 +2454,7 @@ def cmd_header(ctx, a):
         else:
             gov = governors(ctx, fms, f)
             if not gov:
-                print(f"OFF CONTRACT {f}: no contract governs it; add it to {OFF_FILE} first (`outside add`), then cover it (contract-reverse or contract-refine)")
+                print(f"OFF CONTRACT {f}: no contract governs it; add it to {OFF_FILE} first (`outside add`), then cover it (contractualize or recontract)")
                 return NOT_GOVERNED
             note = "governed by " + ", ".join(gov)
         rows.append(f"  {shown} → {why} ({note})")
@@ -2786,7 +2753,7 @@ def build_parser():
         x = f.add_parser(k)
         x.add_argument("contract")
         x.add_argument("paths", nargs="+")
-    sub.add_parser("folders", help="the folder contracts required and what each covers").add_argument("--missing", action="store_true")
+    sub.add_parser("folders", help="who covers the root and each first-level folder")
     rt = sub.add_parser("root").add_subparsers(dest="rcmd", required=True)
     for k in ("set", "unset"):
         rt.add_parser(k).add_argument("contract")

@@ -9,7 +9,7 @@ This folder holds the **contracts** that document this project, the **tickets** 
 flowchart LR
     A[Contracts] -->|lint + parity check| B{Problems?}
     B -->|no| S[Stable project]
-    B -->|contract is wrong, outdated, incomplete or off-template| R[Contract refine]
+    B -->|contract is wrong, outdated, incomplete or off-template| R[Recontract]
     B -->|code breaks a clause| T[Tickets]
     T --> W[Mr. Wolf fixes the code]
     W --> A
@@ -18,16 +18,17 @@ flowchart LR
 
 | Problem | Solved by |
 |---|---|
-| The contract does not reflect the latest requests | `contract-refine` |
-| The contract does not follow the template | `contract-refine` |
-| Something the parts do or expose has no clause (a gap) | `contract-refine` |
+| The contract does not reflect the latest requests | `recontract` |
+| The contract does not follow the template | `recontract` |
+| Something the parts do or expose has no clause (a gap) | `recontract` |
+| The graph is confusing or no longer serves its purpose | `restructure`, which calls `recontract` for the writing |
 | The code breaks a clause | `parity-check`, then a code ticket, solved by Mr. Wolf |
 
 1. A **contract** documents one part of the project: what it is for, how it works (told in plain language and shown with diagrams), and the **clauses** that bind the parts it enforces. It is written to be read by a person, not only checked by a tool.
 2. A contract leaves **no grey zone**: everything the parts do, expose, accept, return or must never do is covered by a clause, or declared out of the contract with the reason.
 3. Contracts form a **graph**: a root documents the whole system, the contracts it enforces document its parts, down to leaves that enforce files. A contract can implement more than one parent, so a shared requirement (security, code quality) is written once. No file of the repository is left uncovered, unless **Excluded** names it.
 4. Every clause has a **verification**: how it is proven, with a type chosen from a closed list. A clause that cannot be verified is not accepted.
-5. **`contract-tools`** is the one script that does the mechanical work: it lints the contracts and tickets, runs the verifications, and writes everything structured (see **contract-tools**). A contract that fails the lint is sent to `contract-refine` before anything else is checked.
+5. **`contract-tools`** is the one script that does the mechanical work: it lints the contracts and tickets, runs the verifications, and writes everything structured (see **contract-tools**). A contract that fails the lint is sent to `recontract` before anything else is checked.
 6. A **parity check** runs the verifications and lists every discrepancy. **Every discrepancy becomes a ticket the moment it is found**; nothing is left in a message.
 7. The project is **stable** when every contract passes the lint, every clause passes, `off_contract.md` is empty and no ticket is open or rerouted.
 
@@ -35,7 +36,7 @@ To start or resume, run `/contract-flow`.
 
 ## Configuration
 
-<!-- Filled in by contract-init. Edit by hand or rerun contract-init. -->
+<!-- Filled in by reinit. Edit by hand or rerun reinit. -->
 
 | Setting | Value |
 |---|---|
@@ -93,13 +94,12 @@ flowchart TD
 | Kind | `implements` (parents) | `enforces` |
 |---|---|---|
 | **Root** (`root: yes`) | none | contracts or files |
-| **Intermediate** | one or more contracts | contracts only |
-| **Folder** (the root and the first-level folders, see **Folders mirrored**) | none for the repository root, else at least the root's contract | contracts and files together, as the folder needs |
+| **Intermediate** | one or more contracts | contracts, and also files when they belong to it |
 | **Leaf** | one or more contracts | files and folders of the project only |
 
 - **Both fields on both sides.** If `a` implements `b`, then `b` enforces `a`. The lint rejects an edge written on one side only. A contract always enforces something.
-- **Files or contracts, never both**, except in a folder contract. Paths contain `/` or `.` (folders end with `/`; write a root file without a dot as `./Makefile`); anything else is a contract ID.
-- **Folders mirrored.** The repository root has a root contract, `sistema` (or the one named by an optional `Root contract` row of the Configuration), and **each first-level folder holding files to cover has a contract with the folder's name**. Deeper folders require none: contracts are worth most when they are few. The root enforces the folder contracts and covers the files lying in the repository root; each folder contract covers everything in its folder, itself or through contracts below it, and enforces nothing outside it. Only these contracts may enforce files and contracts together. The ID is the folder name in lower case with `_` for spaces and punctuation, with no limit of three words. Hidden folders, caches, the workspace and **Excluded** paths need none. A folder recorded as `uncontracted` in `off_contract.md` may wait for its contract. `contract-tools folders` shows, for each, how many files are named one by one, how many are covered only as part of a whole folder, and how many are left out: a large block is where a contract may be too generic to tell whether it covers everything.
+- **Files and contracts.** A contract may enforce files, folders, contracts, or any mix of them. A leaf enforces only files and folders. Paths contain `/` or `.` (folders end with `/`; write a root file without a dot as `./Makefile`); anything else is a contract ID.
+- **Organisation is free.** One shape is required: the repository has a root contract, `sistema` (or the one named by an optional `Root contract` row of the Configuration). Everything else is a choice made with the user and changed with `restructure`: contracts may follow the folders, the subjects, or both. `contract-tools folders` shows, for the root and each first-level folder, which contracts cover it, how many files are named one by one, how many only as part of a whole folder and how many are left out: it informs the choice, and a large block is where a contract may be too generic to tell whether it covers everything.
 - **No cycles.** Several parents are allowed. A requirement shared by many contracts (security, quality) is a contract that all of them implement.
 - **Level of abstraction** is not written anywhere: the lint computes it as the distance from the roots (the longest chain upwards) and shows it in `INDEX.md`.
 - **Navigation.** The lint writes, under the title of every contract, a block with its level, then one line each for the contracts it implements, the contracts or files it enforces and what verifies it, all as links, and it writes `contracts/INDEX.md` with the map, the levels and a table file → leaf contract. Never edit these by hand.
@@ -118,11 +118,11 @@ flowchart TD
 | `other_file` | uncontracted | No contract enforces `src/other.py`. | It can change without a clause. | src/other.py | 2026-11-20 |
 ```
 
-- **Kinds.** `decision` (a decision taken outside the contracts), `uncontracted` (a file no leaf enforces), `requirement` (a new requirement not yet contracted).
+- **Kinds.** `decision` (a decision taken outside the contracts), `uncontracted` (a file no contract enforces), `requirement` (a new requirement not yet contracted).
 - **Edit it.** By hand, or with `contract-tools outside add|edit|remove`. The names follow the rules in **Names**. `Decision` and `Risk` are required; `Scope` is the contracts, files or area affected; `Added` is the date.
 - **The flow ticket.** While the register is not empty, `T-off_contract` is `open`; when the last entry is removed, it is `resolved`. A `lint` keeps the two in step, so a hand edit is enough. The ticket is the flow ticket of **Ticket format**: `kind: flow`, no clause.
-- **Re-contracting.** `contract-refine` reads the register. Each entry is either encoded in a contract or accepted as excluded (added to **Excluded**), and then removed; the ticket closes only when the register is empty.
-- **No forgotten drift.** Every entry stays visible until it is dealt with. A file that no leaf enforces must be recorded as `uncontracted`; the lint fails until it is, and `which-contracts`/`find` exit 3 with `OFF CONTRACT`.
+- **Re-contracting.** `recontract` reads the register. Each entry is either encoded in a contract or accepted as excluded (added to **Excluded**), and then removed; the ticket closes only when the register is empty.
+- **No forgotten drift.** Every entry stays visible until it is dealt with. A file that no contract enforces must be recorded as `uncontracted`; the lint fails until it is, and `which-contracts`/`find` exit 3 with `OFF CONTRACT`.
 
 ## Supporting documentation
 
@@ -157,7 +157,7 @@ A contract has **five sections in a fixed order** and a **fixed header** (`name`
 
 - **Simple language.** Short sentences, everyday words. One idea per paragraph.
 - **The View cites the clauses, each with its marker.** It names, as `` `contract#clause` `` (the form the lint checks), (1) every clause of a contract it `implements` that is enforced on it (the parent's `Enforced on` lists this contract), saying what this contract does to enforce it, marked 🟢 before the citation, and (2) every clause of its own, which the Clauses section then states exactly, marked 🟡. A clause never cited, or cited with the wrong marker, fails the lint. Example: *🟢 `security#no_password_logs` asks that no password reaches a log; this module passes every call through one function, as 🟡 `auth_session#log_filter` states.*
-- **Which clauses may be cited.** In its text (Purpose, View, Clauses, Notes) a contract cites only its own clauses and those of the contracts it directly `implements`. A reference to any other contract's clause (a child, a sibling, an unrelated contract) fails the lint and is removed: a dependency goes through the graph, so if the clause is needed, the contracts are linked with `edge add` first. The only exception is the `covered-by` row of **Verification**, which cites the clauses of the enforced contracts.
+- **Which clauses may be cited.** In its text (Purpose, View, Clauses, Notes) a contract cites only its own clauses and those of the contracts above it (the ones it `implements`, directly or through others). A reference to any other contract's clause (a child, a sibling, an unrelated contract) fails the lint and is removed: a dependency goes through the graph, so if the clause is needed, the contracts are linked with `edge add` first. The only exception is the `covered-by` row of **Verification**, which cites the clauses of contracts below. A level can so be inserted between two contracts without rewriting them.
 - **Every use of a clause or a defined term is a link.** A clause cited as `` `contract#clause` `` links to the **Clauses** section of the contract that defines it, and every use of a term defined in **Notes** links to the **Notes** section. The links point at section headings, which every viewer follows (an anchor inside a table is dropped by some). You write clauses and terms plainly: the lint adds the links in the prose, the View, the Clauses text and the Notes meanings. Do not write these links by hand. A `quote` prints the clause text without the links.
 - **The View is text and diagrams only.** It tells how the part works in natural language, longer and more detailed than the Purpose, and shows it with `mermaid` diagrams (flows, sequences, states, dependencies, structure). **A diagram grows downwards, not sideways**: `flowchart TD` (or `TB`), never `LR` or `RL`, not even in a `subgraph`; at most 4 nodes side by side in a flowchart and 5 participants in a sequence diagram. A wider one is chained into steps or split into several diagrams, each introduced by a sentence that says what it shows. Anything that is neither explanatory text nor a diagram (a table of fields, parameters, options or states, a folder tree, an interface snippet) is not View content: it becomes a clause, or, if it only defines a term, a row of **Notes**.
 - **No grey zones.** Before writing the clauses, list every responsibility, entry point, input, output, error case, configuration and dependency of the parts at this level. Each one gets a clause, or is declared out of the contract with the reason. Detail too fine for this level goes into a child contract.
@@ -170,7 +170,7 @@ A contract has **five sections in a fixed order** and a **fixed header** (`name`
 ---
 name: Session handling            # at most 3 words
 implements: [auth, sicurezza]     # parent contracts; empty only on a root
-enforces:                         # child contracts (intermediate, root) or files (leaf); never both
+enforces:                         # child contracts, files and folders; a leaf has only files and folders
   - src/auth/session.py
   - src/auth/store/
 ---
@@ -227,7 +227,7 @@ Only **Notes** is optional; write it when the text leaves a term unexplained.
 
 - A clause states **one** checkable fact about the enforced files, precise enough that nobody can claim the contract allows what it does not say. High in the tree clauses are coarse ("client and server talk only over HTTP"); at the leaves they are exact.
 - Names follow the rules in **Names**. A removed clause leaves nothing behind.
-- **Enforced on.** A contract that enforces **contracts** has a third column in its Clauses table, `Enforced on`: for every clause, the contracts below it (directly or through other contracts) that the clause binds, comma separated. It is never empty and never names a contract the clause's contract does not enforce, and every contract cited by the clause's `covered-by` is in it. A leaf has no such column: its clauses are enforced on its own files. Write it with `clause add --on` or `clause enforced-on`; `quote` prints it under the clause text.
+- **Enforced on.** A contract that enforces **contracts** (one that also enforces files may leave the column out while no clause binds a contract) has a third column in its Clauses table, `Enforced on`: for every clause, the contracts below it (directly or through other contracts) that the clause binds, comma separated. It is never empty and never names a contract the clause's contract does not enforce, and every contract cited by the clause's `covered-by` is in it. A leaf has no such column: its clauses are enforced on its own files. Write it with `clause add --on` or `clause enforced-on`; `quote` prints it under the clause text.
 
   ```markdown
   | Name | Clause | Enforced on |
@@ -248,7 +248,7 @@ Every clause has **exactly one** row in **Verification**, with a type from this 
 | `end-to-end` | a whole user-visible flow | script | exit code 0 |
 | `script` | any other deterministic check: file structure, grep, static rule | script | exit code 0 |
 | `ai-check` | what no script can decide (readability, intent, absence of something across many files) | check file (`.md`) | the model finds every criterion met, citing path and line |
-| `covered-by` | a clause of a contract that enforces **contracts**: the written clauses of those contracts satisfy it | the clauses that cover it, as `<contract id>#<clause>`, comma separated | the lint finds each clause in an enforced contract, and the model judges they are enough, citing their text |
+| `covered-by` | a clause of a contract that enforces **contracts**: the written clauses of those contracts satisfy it | the clauses that cover it, as `<contract id>#<clause>`, comma separated | the lint finds each clause in a contract below, and the model judges they are enough, citing their text |
 
 Use `ai-check` only when no deterministic type can decide the clause. `covered-by` is the normal type for a root or intermediate contract and is not allowed on a leaf; a root or intermediate clause may use `ai-check` only with a stated reason. A clause shared by many contracts (such as security) is covered by clauses in each contract that implements it.
 
@@ -278,22 +278,22 @@ A clause with no verification row, or whose file is missing, is a discrepancy.
 
 | Check | Fails when |
 |---|---|
-| Header | `name` missing or over 3 words, or not matching the file name (see **Names**); `implements` or `enforces` missing; `implements` empty without `root: yes`, or `root: yes` with parents; `enforces` empty, mixing files and contracts (outside a folder contract), or naming a path or contract that does not exist |
-| Folders | the repository root or a first-level folder has no contract with its name; the root contract is not a root; a folder contract is not enforced by the root's, enforces a path outside its folder, or leaves a file of its folder to a contract that is not below it |
+| Header | `name` missing or over 3 words, or not matching the file name (see **Names**); `implements` or `enforces` missing; `implements` empty without `root: yes`, or `root: yes` with parents; `enforces` empty, or naming a path or contract that does not exist |
+| Root | the repository has no root contract, or that contract is not a root |
 | Graph | an edge written on one side only; a cycle; a contract in a subfolder; a file name that breaks the rules in **Names** |
 | Sections | the five sections are not present in this order (Notes may be absent), or one still holds `_to be written_` |
 | View | it holds anything but explanatory text and `mermaid` diagrams (a table, a tree, a snippet); it has no `mermaid` diagram; a diagram is horizontal (`LR`/`RL`) or has more than 4 nodes side by side (more than 5 participants in a sequence); its text is not longer than the Purpose's |
 | Names | a clause or ticket name breaks the rules in **Names**, or is not unique |
 | Links | a link to a heading that does not exist (for instance to Notes after the last term was removed); the lint itself adds the missing links |
-| Citations | a contract cites in its text a clause of a contract that is neither itself nor one it directly implements (the `covered-by` rows are exempt) |
+| Citations | a contract cites in its text a clause of a contract that is neither itself nor one above it (the `covered-by` rows are exempt) |
 | View citations | the View does not cite, in backticks and outside a diagram, one of its own clauses (marked 🟡) or a clause of a parent that is enforced on it (marked 🟢), or marks one with the other colour |
 | Enforced on | a contract that enforces contracts has no `Enforced on` column or a clause with no contract in it; it names a contract that does not exist or that is not below it; a `covered-by` contract is missing from it; a leaf lists any |
-| Verification | a clause has no row or more than one, a row has no clause, the type is not in the list, the file does not exist, `covered-by` is used on a leaf or names a clause that is not in an enforced contract |
+| Verification | a clause has no row or more than one, a row has no clause, the type is not in the list, the file does not exist, `covered-by` is used on a leaf or names a clause that is not in a contract below |
 | Stale files | a file in `<tests folder>/<contract id>/` that no Verification row cites |
 | References | a markdown link to a file or heading that does not exist; a path in backticks that does not exist; a `<contract id>#<clause>` that does not exist; a `file:line` whose line is past the end of the file. Code blocks are not checked. |
 | Size (`NOTE`, never a failure) | a contract over 300 lines or over 15 enforced entries with no `kept_whole`: ask whether it has independent parts (see **Large contracts**) |
 | Coverage | a file of the repository (not **Excluded**) that no contract covers, by name or through a folder, and that is not recorded as `uncontracted` in `off_contract.md`, printed as `OFF CONTRACT` |
-| Off contract | `off_contract.md` has no `## Items` table or the wrong columns; a name breaks **Names** or is duplicated; a kind, a decision, a risk or an `Added` date is invalid; a file enforced by no leaf is not recorded as `uncontracted`; `T-off_contract` is not open while the register has entries, or not resolved when it is empty |
+| Off contract | `off_contract.md` has no `## Items` table or the wrong columns; a name breaks **Names** or is duplicated; a kind, a decision, a risk or an `Added` date is invalid; a file enforced by no contract is not recorded as `uncontracted`; `T-off_contract` is not open while the register has entries, or not resolved when it is empty |
 | Docs | a document under `docs/` has no or invalid front matter; a `supports` contract does not exist; a `final` document supports nothing and is not a `reference`; a link or a quote does not resolve. The lint regenerates `docs/README.md`. |
 | Quotes | a `quote` block (see **Quotes and position**) whose clause does not exist, whose path does not exist, or whose text is not the clause's text |
 | Tickets | see **Ticket format** |
@@ -314,9 +314,9 @@ One script, `contract-tools.py` in the tests folder, run from the project root. 
 | `contract keep-whole <id> --reason R \| --remove` | Records in the header (`kept_whole`) why a large contract is not split, or drops that decision |
 | `contract rename <old> <new> [--name N]` | Renames the file and the tests folder, and every reference in contracts and tickets; sets `name` and the title to match the new ID (`--name` chooses the words; `<new>` equal to `<old>` changes only the name) |
 | `edge add\|remove <parent> <child>` | Writes `enforces` on the parent and `implements` on the child |
-| `files add\|remove <contract> <path>...` | Edits the `enforces` of a leaf |
+| `files add\|remove <contract> <path>...` | Edits the files of an `enforces` |
 | `root set\|unset <contract>` | Marks or unmarks a root |
-| `folders [--missing]` | Lists the required folder contracts, which are missing, and for each how many files are named, covered as a block, off contract or not covered |
+| `folders` | For the repository root and each first-level folder, lists the contracts that cover it and how many files are named, covered as a block, off contract or not covered |
 | `clause add <contract> <name> --text T --type TYPE [--on a,b] [--proves P] [--file F] [--covers c#k] [--ticket NAME]` | Adds the Clauses row (with `--on`, required on a contract that enforces contracts, forbidden on a leaf) and the Verification row, creates a **stub that fails** for a script or `ai-check` file, and with `--ticket` opens the ticket on the new clause |
 | `clause enforced-on <contract> <name> --on a,b` | Sets the contracts a clause is enforced on; also adds the `Enforced on` column to a table that lacks it (the other clauses get `-` until set, and the lint lists them) |
 | `clause rename <contract> <old> <new>` | Renames the rows, the verification file and every `<contract>#<old>` |
@@ -327,7 +327,7 @@ One script, `contract-tools.py` in the tests folder, run from the project root. 
 | `scope add\|clear\|list` | Keeps `scope.txt` |
 | `quote <contract>#<clause>` or `quote --all <contract>` | Prints the exact text of a clause as a quote, with the `path:line` of the contract. `--chat` is for a chat reply: the reference is a markdown link that opens the contract rendered; never use it in a ticket, handoff or contract |
 | `find <words>` | Searches clauses, purposes, notes and tickets for the words; each hit is printed as a quote. Exit 3 (`OFF CONTRACT`) when nothing matches |
-| `which-contracts <path>...` or `--changed` | The leaf contracts that govern each file, with their clauses as quotes. Exit 3 (`OFF CONTRACT`) for a file no contract governs; `EXCLUDED` for one the Configuration leaves out. `--changed` checks the files changed since `HEAD` and the untracked ones |
+| `which-contracts <path>...` or `--changed` | The contracts that govern each file, with their clauses as quotes. Exit 3 (`OFF CONTRACT`) for a file no contract governs; `EXCLUDED` for one the Configuration leaves out. `--changed` checks the files changed since `HEAD` and the untracked ones |
 | `check-quotes [file...]` | Checks every quote block in contracts, tickets, handoffs, supporting documents and this README against the contracts. The lint runs it on all of them |
 | `flow start <name>\|step <n> <title> [--of N]\|set [--name N] [--contract c#k] [--ticket T]\|stop` | Keeps the position of the flow in `flow.json` |
 | `header --file <path[:lines]> --why <note> ...` | Prints the position header from `flow.json` and the contracts; exit 3 and no header if a file is off contract |
@@ -375,7 +375,7 @@ The fixed price is outside the contracts; the register keeps it visible until re
 ────────────────────────────────────────────────
 1. Continue (re-contract later)
 2. Batch it with the other out-of-contract decisions
-3. Re-contract now (`contract-refine`)
+3. Re-contract now (`recontract`)
 
 ────────────────────────────────────────────────
 📄

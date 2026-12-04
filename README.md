@@ -5,10 +5,10 @@ Skills and workflows for Claude Code. Terms are defined in [CONTEXT.md](CONTEXT.
 | Name | Type | Purpose |
 |---|---|---|
 | `contract-flow` | workflow | Keeps code and contracts in 1:1 parity. Run with `/contract-flow`. |
-| `contract-init` | skill | Creates, configures and updates the contract-flow workspace (contracts, off-contract register, supporting docs, tickets, handoffs). |
-| `contract-reverse` | skill | Writes one detailed contract from listed sources (code, documents, contracts). |
-| `recontract` | skill | Builds the contract graph from requirements, adds parents above contracts written from code, or reorganises it. |
-| `contract-refine` | skill | Changes a few contracts for a task. |
+| `reinit` | skill | Initialises contract-flow in a project, or enforces its new version on an existing one; configures the workspace. |
+| `contractualize` | skill | Writes one detailed contract from listed sources (code, documents, contracts). |
+| `restructure` | skill | Observes the quality of the contract graph against a purpose and changes its shape; calls `recontract` for any writing. |
+| `recontract` | skill | Changes what contracts say; the only skill that rewrites them. |
 | `parity-check` | skill | Runs the verifications, finds discrepancies and off-contract files, opens tickets and records the register. |
 | `contract-handoff` | skill | Records where a contract-flow session stopped, in the workspace, so it can resume. |
 | `mr-wolf` | skill | Resolves a ticket or implementation document. |

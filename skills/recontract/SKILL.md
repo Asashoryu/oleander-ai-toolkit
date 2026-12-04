@@ -1,56 +1,56 @@
 ---
 name: recontract
-description: Build or reorganise the contract graph. Creates it from requirements and existing documents when there is no code yet, adds parents above contracts written from code (bottom-up), or merges, splits and re-links contracts and adds abstraction levels, after grilling the user on the proposal. Use for structural changes to contracts; to contract existing code, use contract-reverse.
+description: Change what contracts say - Purpose, View, clauses, verifications, Notes - for a specific task (a new requirement, a correction, a contract or escalate ticket), after grilling the user on the change, keeping the documentation complete, with no grey zone, and every clause verified. The only skill that rewrites contracts; restructure calls it when a change of shape needs writing. Also brings a contract back to the template when it fails the lint, and fills gaps found by a parity check. It does not change which contracts exist or how they are linked (restructure).
 ---
 
 # Recontract
 
-Changes the **structure** of the contract graph: which contracts exist, which contracts each one `implements` and `enforces`, and which files the leaves enforce. Contracts live in one flat folder; relations are written only in the headers. Changing the content of a few contracts is out of scope; documenting existing code is the job of reverse contracting.
+Changes **what contracts say**. The **shape** of the graph (creating, removing, renaming, merging or splitting contracts, changing who implements whom, adding levels, moving files between contracts) belongs to `restructure`. The test: after the change, are there the same contracts, with the same links? If not, it is `restructure`'s job.
 
 While the flow is active, your replies and reports use the format of `contract-flow` (**Reply format**), printed by `contract-tools reply`.
 
 ## Before starting
 
-Read the workspace `README.md` (find it through the `Contract-flow workspace:` line in `CLAUDE.md`/`AGENTS.md`). Its **Names**, **Contract graph**, **Contract format** (with **Verification** and **Lint**) sections are binding. If there is no workspace, say so and stop.
-
-If the request is to document code that exists but has no contracts, say that this is reverse contracting and stop.
+Read the workspace `README.md` (find it through the `Contract-flow workspace:` line in `CLAUDE.md`/`AGENTS.md`). Its **Names**, **Contract format** (with **Verification** and **Lint**) sections are binding.
 
 ## Quotes
 
 When you say what a contract says, use `contract-tools quote <contract>#<clause>` and paste its output; never paraphrase it or write it from memory. Look contracts up with `contract-tools find` and `which-contracts` (exit code 3 and `OFF CONTRACT` mean no contract covers it: record it, see **Off contract** in the contract-flow workflow). Names are words, never codes.
 
-## 1. Survey
+## 1. Understand the input
 
-Read:
-- the existing contract graph (and `contracts/INDEX.md`), if any
-- the existing documentation listed in the configuration
-- the requirements the user gives
-- the code structure, if any (to place enforced files, not to document it)
+The input is one of:
+- a **requirement** or statement from the user (new, changed or removed behaviour)
+- one or more **tickets** with direction `contract`, `escalate` or status `rerouted`
+- an outdated contract found to disagree with code that is right
+- a contract that **fails the lint (`contract-tools lint`)**, or has a **gap** (something the enforced files do or expose that no clause covers), reported by a parity check
+- one or more entries of `off_contract.md` to re-contract (a decision, a requirement or an uncontracted file)
+- a **writing list from `restructure`**: new skeletons to write in full, clauses to move between contracts (`clause add` on the new one with the same text and verification, moving its file, then `clause remove` on the old one, updating every reference), and texts that no longer match the new shape. Do not ask again what is already confirmed there
 
-## 2. Draft a proposal
+Find the contracts involved and read them with the files they enforce. For an `escalate` ticket, start from the contracts it `implements` and keep climbing through every parent while the problem is really decided higher up.
 
-Propose, without writing anything yet:
-- **Graph**: the contracts as a list of IDs (names as in **Names**), each with its kind (root, intermediate, leaf), a one-line purpose, the contracts it `implements` and what it `enforces`: contracts for roots and intermediates, files for leaves (planned files for code that does not exist yet). Draw it as a `mermaid` diagram. Give a contract several parents where one set of requirements (security, quality) applies to many; write it once as its own contract. Group where a reader would want to study a part separately.
-- **New levels**: for every contract with parts that are understood and changed independently (see **Large contracts** in the README), the overview it keeps and the contracts that take the detail. Size alone is not a reason: a large contract with homogeneous pieces stays whole, and once the user confirms it you record why with `contract keep-whole`. When working bottom-up, the parents to add above existing leaves, to resolve orphans.
-- **Clauses**: for each contract, its main clauses (name and one line), each with the verification type from the closed list: `covered-by` (naming the covering clauses) for roots and intermediates, the other types for leaves. A clause that cannot be verified is reworded or dropped.
-- **Moves** (when reorganising): for each existing contract, whether it is kept, moved, merged, split or removed, and where each clause goes.
-- **Coverage**: every existing file of the repository that is not excluded, and the contract that will cover it (by name or through a folder): none may be left out.
+## 2. Grill the change
 
-A contract that only restates its parent is not worth having; a contract too long to read in one go is not either. The lint rejects cycles and one-sided edges.
+Invoke the `mattpocock-skills:grilling` skill. Settle, for each contract involved:
+- what changes in the documentation (**Purpose**, **View**, **Notes**), not only in the clauses; for an off-template contract, which parts are missing or misplaced and what goes there
+- which clauses are added, reworded or removed, and how each is verified (type from the closed list)
+- that no grey zone remains: every responsibility, input, output, error and configuration at this level has a clause or is declared out of the contract
+- whether the contracts it enforces, and the ones that implement it, must change too (list them), and whether a clause shared by several contracts (security, quality) should be changed once in its own contract
+- whether the contract gains a part that is understood and changed independently and so needs a new level, or the change otherwise alters the shape: then invoke `restructure`, which calls this skill back for the writing. Growing is not enough (see **Large contracts** in the README): if the lint notes its size and its pieces are homogeneous, ask the user to keep it whole and record why with `contract-tools contract keep-whole`
 
-## 3. Grill the proposal
+Work from the highest affected contract downwards, through every parent branch. Do not write until the user confirms.
 
-Invoke the `mattpocock-skills:grilling` skill on the proposal. Settle the roots first, then each branch downwards (or, bottom-up, the leaves first, then the parents above them). For a new project, grill until every contract has enough to be written in full: purpose, how it should work (what the View will show), interface, errors, configuration, with no grey zone. Do not write until the user confirms.
+## 3. Write
 
-## 4. Write
+- Edit the contracts following the contract format and its writing rules: update the View's text and diagrams (and its citations: every own clause and every parent clause enforced on it is cited in backticks as `contract#clause`, with 🟢 before a parent's clause and 🟡 before its own) (diagrams grow downwards: `TD`, at most 4 nodes side by side) so the contract still documents the files it enforces completely, in simple words; what is not text or a diagram is a clause, not View content. A contract that was off-template is rewritten into the template (fixed header, then Purpose, View, Clauses, Verification, Notes), proposing a name for every clause and getting it confirmed. Never rename a surviving clause without updating every reference to it.
+- **Structured parts go through `contract-tools`, never by hand**: `clause add|enforced-on|rename|remove`, and `files add` for a new file that belongs to an existing contract. You write only the prose (Purpose, View, Notes), citing only the contract's own clauses and those of the contracts above it (never a child's, a sibling's or an unrelated contract's); the lint adds the links to clauses (to the Clauses section) and to the terms of Notes (to the Notes section), so write a clause or a term plainly, spelled as it is defined, and never write those links by hand. If you remove the last term of Notes, fix the links that still point to it (the lint lists them). A clause added for a gap is created with `clause add ... --ticket <name>`, which makes a stub verification that fails and opens its ticket at once. Write the real verification into the stub afterwards.
+- Keep the `covered-by` rows of the parents of any clause you changed correct (`clause add` on the parent, or `clause remove` and add), and the `Enforced on` of every clause of a contract that enforces contracts (`clause add --on`, `clause enforced-on`). When you add or change a clause of a parent, the View of every contract it is enforced on cites it afterwards: the lint lists those that do not. When you add a clause to a contract, its own View cites it too.
+- When the change encodes an entry of `off_contract.md` (a `decision`, `requirement` or `uncontracted` file), remove it with `contract-tools outside remove <name>` once the contract covers it. The register is the batch to re-contract; `T-off_contract` closes when it is empty.
+- If a supporting document under `docs/` describes what you changed, update it; if the change replaces it, set `status: superseded`. A document is evidence, never the contract itself.
+- Run `contract-tools lint` (see **Lint** in the README); it rewrites the links blocks and `INDEX.md`. Do not finish while a contract you touched fails it. Add each contract you changed to the scope: `contract-tools scope add <id>`. A contract written in an older format (`realizes`, nested folders) fails the lint: bring it to the current template, and flag a move out of a subfolder to the user.
+- Show the clauses you change as quotes (`contract-tools quote`) before and after the change.
+- For each input ticket, use `contract-tools ticket log` to say what changed. If the contract change removes the discrepancy, `ticket status <id> resolved`; if the clause is now right and the code must follow, `ticket reopen` then `ticket direction <id> code`. `ticket sweep` closes tickets whose clause no longer exists.
 
-- Keep the folder mirror (see **Folders mirrored** in the workspace README): `contract-tools folders` gives the contracts required for the root and the first-level folders; create them first, then add only the contracts that say something of their own, and keep them few. Use its counts to find blocks no contract describes.
-- Create contracts with `contract-tools contract new` (its ID is the name in lower case with `_` for spaces; a renamed contract gets its new name with `contract rename <old> <new> --name <name>`), and change the graph only with `contract-tools edge|files|root|contract rename|clause`, never by editing headers or tables by hand. Write each contract's prose following the contract format and its writing rules. Write each contract in full in the fixed template (header with `implements` and `enforces` on both sides of every edge, Purpose, View, Clauses, Verification, Notes), told in plain language and shown with diagrams, in simple words, not as a list of headings: a thin contract is a defect.
-- **Parents above existing contracts (bottom-up).** A clause you add to a parent names, in `--on`, the contracts it is enforced on, and the View of each of those contracts must then cite it, as 🟢 `parent#clause`, and say what the contract does for it. Run the lint after adding the parent's clauses: it lists the children whose View lacks the citation. Update those Views in the same pass (`contract-refine`), so no child is left failing.
-- Add every new clause with `contract-tools clause add` (a contract that enforces contracts needs `--on <child contracts>` on each clause); for code that does not exist yet use `--ticket <name>`, which creates the failing stub verification and opens its ticket at once. Write the real verification into the stub.
-- When reorganising: keep the names of surviving clauses, move their verification files with them, and the tool updates every reference (`<contract id>#<clause>`), ticket and verification path on `contract rename` and `clause rename`. `clause remove` makes an open ticket on the clause `obsolete`. Add every contract touched to the scope.
-- Run `contract-tools lint` (see **Lint** in the README); it rewrites the links blocks and `INDEX.md`. Do not finish while it reports a problem (orphans are expected only while building bottom-up, and are listed in the hand-over).
+## 4. Hand over
 
-## 5. Hand over
-
-List the contracts and verifications created, moved or removed.
+List the contracts and verifications changed.

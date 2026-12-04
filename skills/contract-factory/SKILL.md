@@ -35,7 +35,7 @@ On the page, live mode adds: a `LIVE` dot (red when the server is gone); marchin
 
 `--root DIR` points at another project root; `--data FILE` draws an export already written with `contract-tools export --out FILE`. The page needs no server: open the file in a browser. Write it in a scratch folder unless the user names a place; it is a snapshot, rebuild it after the contracts change.
 
-The export uses the `contract-tools.py` shipped with `contract-init` (tool version 21 or later), so it works on a workspace whose own copy is older.
+The export uses the `contract-tools.py` shipped with `reinit` (tool version 21 or later), so it works on a workspace whose own copy is older.
 
 ### Access
 
@@ -129,7 +129,7 @@ PDF files open in the preview with the browser's own viewer (`/raw`, served only
 Images (`.png .jpg .jpeg .gif .webp .bmp .ico .avif .svg`) open in the preview too, inside an `<img>` (an SVG shown that way runs no script) on a checkered background.
 The citations of a View (🟢 `parent#clause`, 🟡 `this#clause`) are shown without the mark and without the contract name: only the clause name, highlighted green (a clause of the parent enforced here) or yellow (its own), the full `contract#clause` on hover, a click leading to the clause. Inside a diagram only the name is left, with no colour. Other links are not highlighted, only thinly underlined. The markdown of the contracts is unchanged.
 
-A contract that mirrors a folder (contract-tools 27, `folder` in the export) shows it as "Cartella coperta" ("Repository coperto" on the repository root), a button that lists it in the preview; such a contract may govern files and child contracts together.
+A contract named after a first-level folder, and the root contract (`folder` in the export of contract-tools), show it as "Cartella coperta" ("Repository coperto" on the root), a button that lists it in the preview.
 
 ### Linked computers
 

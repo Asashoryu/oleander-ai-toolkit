@@ -55,6 +55,7 @@ dialog::backdrop { background: rgba(20,20,20,.32); }
 dialog h2 { margin: 0; padding: 14px 16px 4px; font: 700 10.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-3); }
 /* the linked computers, in the settings */
 .macs { display: flex; flex-direction: column; gap: 10px; padding: 6px 16px 12px; }
+.macs:empty { display: none; }
 .mac { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px; border: var(--line); border-radius: 10px; background: var(--white); }
 .mac .line { flex-basis: 100%; display: flex; gap: 8px; align-items: center; min-width: 0; }
 .mac small { font: 11px var(--mono); color: var(--text-3); overflow-wrap: anywhere; }
@@ -119,8 +120,9 @@ body.still * { transition: none !important; animation: none !important; }
   <h2>Macchine</h2>
   <div class="macs" id="self"></div>
   <div class="macs" id="macs"></div>
+  <div class="macs" id="found"></div>
   <form class="add" id="add">
-    <input type="text" id="link" placeholder="link dell'altra macchina: https://nome.….ts.net:8443" autocomplete="off" required aria-label="link dell'altra macchina">
+    <input type="text" id="link" placeholder="o incolla il link: https://nome.….ts.net:8443" autocomplete="off" required aria-label="link dell'altra macchina">
     <input type="password" id="pass" placeholder="password di quella macchina" autocomplete="off" required aria-label="password di quella macchina">
     <button class="btn">collega</button>
   </form>
@@ -366,7 +368,7 @@ async function change(what, body, done) {
 function drawMachines(s) {
   const own = $("self"), others = $("macs"), box = $("settings");
   $("add").hidden = !s.password;
-  const now = JSON.stringify([s.node, s.url, s.password, s.machines.map(m => [m.id, m.name, m.url, m.state, m.online, m.error])]);
+  const now = JSON.stringify([s.node, s.url, s.password, s.found, s.machines.map(m => [m.id, m.name, m.url, m.state, m.online, m.error])]);
   if (now === machinesDrawn || (box.open && box.contains(document.activeElement) && document.activeElement.closest(".mac"))) return;
   machinesDrawn = now;
   const field = (value, label, save) => {
@@ -380,6 +382,18 @@ function drawMachines(s) {
   me.append(top, el("small", "", !s.password ? "Per collegare altre macchine imposta una password (build.py password) e riavvia."
     : s.url ? "il suo link, da dare all'altra: " + s.url : `Non è esposta: tailscale serve --bg --https=8443 http://127.0.0.1:${s.port}`));
   own.replaceChildren(me);
+  $("found").hidden = !s.password;
+  $("found").replaceChildren(...(s.found.length ? s.found.map(f => {
+    const row = el("div", "mac"), line = el("div", "line"), dot = el("span", "machine"), colour = el("i");
+    colour.style.background = hue(MACHINES, f.name); dot.append(colour); dot.style.margin = "0";
+    line.append(dot, el("b", "name", f.name), el("span", "pill working", "trovata sulla tailnet"));
+    const pass = Object.assign(el("input"), { type: "password", placeholder: "password di quella macchina", autocomplete: "off" });
+    pass.setAttribute("aria-label", "password di " + f.name);
+    const go = el("button", "btn", "collega"), send = () => pass.value && change("add", { url: f.url, password: pass.value }, "collegata: sull'altra macchina inserisci la password di questa per l'accesso nei due versi");
+    go.onclick = send; pass.onkeydown = e => { if (e.key === "Enter") send(); };
+    row.append(line, el("small", "", f.url), pass, go);
+    return row;
+  }) : s.machines.length ? [] : [el("small", "", "Nessun'altra factory trovata: sull'altra macchina servono factory avviata, password ed esposizione sulla porta 8443.")]));
   others.replaceChildren(...s.machines.map(m => {
     const row = el("div", "mac"), line = el("div", "line"), dot = el("span", "machine");
     const colour = el("i"); colour.style.background = hue(MACHINES, m.name); dot.append(colour); dot.style.margin = "0";

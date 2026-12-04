@@ -27,6 +27,8 @@ FILE = CONFIG / "peers.json"
 LOG = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "contract-factory" / "commands.log"
 PROTOCOL = 1  # computers with another number do not understand each other
 POLL, TIMEOUT = 3, 6
+USUAL_PORT = 8443  # where `tailscale serve` is told to expose a factory
+SEARCH_EVERY = 10  # looks, between two searches for factories on the other machines
 MAX_STATE = 1_000_000
 
 
@@ -45,13 +47,14 @@ def _tailscale(*args):
     return _cache[args][1]
 
 
-def machines():
+def machines(online=False):
     """{full name: [addresses]} of the other machines of the owner on the tailnet (tagged ones carry no owner)."""
     try:
         status = _tailscale("status", "--json")
         mine = status["Self"]["UserID"]
         return {p["DNSName"].rstrip(".").lower(): list(p.get("TailscaleIPs") or [])
-                for p in (status.get("Peer") or {}).values() if p.get("UserID") == mine and not p.get("Tags") and p.get("DNSName")}
+                for p in (status.get("Peer") or {}).values()
+                if p.get("UserID") == mine and not p.get("Tags") and p.get("DNSName") and (p.get("Online") or not online)}
     except (KeyError, TypeError, AttributeError):
         return {}
 
@@ -182,6 +185,7 @@ class Peers:
         self.lock = threading.RLock()
         self.seen = {}  # id -> what the last look found
         self.looking = set()
+        self.found, self.searching = {}, False  # address -> name of the factories seen on the tailnet
         try:
             found = json.loads(FILE.read_text(encoding="utf-8"))
             self.links, self.me, self.goodbye = dict(found["peers"]), str(found.get("me") or ""), list(found.get("goodbye") or [])
@@ -349,6 +353,37 @@ class Peers:
             if self.links.get(pid, {}).get("key") == key:
                 self.seen[pid] = found
 
+    def search(self):
+        """Ask each of the owner's machines that is on whether a contract factory answers there. Nothing is sent
+        but the question; linking still takes that computer's password."""
+        own = own_url(self.port)
+        ports = {USUAL_PORT, urllib.parse.urlsplit(own).port or 443} if own else {USUAL_PORT}
+        found = {}
+
+        def ask(host, port):
+            url = address(host, port)
+            try:
+                if read_json(call(url, "/api/hub", timeout=TIMEOUT), 1000).get("hub") == 1:
+                    found[url] = host.split(".")[0]
+            except (Unreachable, Refused, ValueError, OSError):
+                pass
+        try:
+            asking = [threading.Thread(target=ask, args=(host, port), daemon=True) for host in machines(online=True) for port in ports]
+            for t in asking:
+                t.start()
+            for t in asking:
+                t.join(TIMEOUT + 2)
+            self.found = dict(found)
+        finally:
+            self.searching = False
+
+    def discovered(self):
+        """The factories seen that are not in the list yet."""
+        with self.lock:
+            linked = {urllib.parse.urlsplit(link["url"]).hostname for link in self.links.values()}
+        return sorted(({"url": url, "name": name} for url, name in self.found.items()
+                       if urllib.parse.urlsplit(url).hostname not in linked), key=lambda f: f["name"])
+
     def watch(self):
         """Look at every linked computer, each on its own, so that one that is off delays nobody."""
         def one(pid):
@@ -363,6 +398,9 @@ class Peers:
             for pid in due:
                 self.looking.add(pid)
                 threading.Thread(target=one, args=(pid,), daemon=True).start()
+            if self.gate.password and turn % SEARCH_EVERY == 0 and not self.searching:
+                self.searching = True
+                threading.Thread(target=self.search, daemon=True).start()
             if self.goodbye and turn % 10 == 0:
                 threading.Thread(target=self.farewell, daemon=True).start()
             turn += 1

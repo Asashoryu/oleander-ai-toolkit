@@ -176,7 +176,7 @@ def handler(gate, projects, herd, links, far):
                 projects.sync()
                 state = local_state(projects, herd, links.name)
                 if bare == "/api/state":  # our own page: also the linked computers, and what the settings show
-                    state.update(machines=links.listing(), password=bool(gate.password), url=peers.own_url(links.port),
+                    state.update(machines=links.listing(), found=links.discovered(), password=bool(gate.password), url=peers.own_url(links.port),
                                  port=links.port)
                 return self.answer(200, state)
             if not self.inside("do_GET"):

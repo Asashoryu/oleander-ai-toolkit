@@ -18,7 +18,7 @@ Ogni PC è un nodo autonomo, con **una sola contract factory su una sola porta**
 - **Impostazioni:** elenco delle macchine registrate, con link, stato, e i pulsanti per inserire la password e scollegare.
 
 ## Collegare due macchine
-1. Sul PC 1, nelle impostazioni, si incolla il link Tailscale del PC 2 e si scrive la **password del PC 2**.
+1. Sul PC 1, nelle impostazioni, compaiono le factory **trovate da sole** sulle proprie macchine accese (porta 8443): si scrive la **password del PC 2** accanto alla sua voce, oppure si incolla il suo link.
 2. Se è giusta, il PC 2 rilascia al PC 1 una chiave lunga e casuale. La password non viene salvata. Ora 1 entra in 2.
 3. Sul PC 2 compare da sola la voce del PC 1, **in attesa di password**. 2 non vede ancora nulla di 1.
 4. Quando sul PC 2 si scrive la **password del PC 1**, il PC 1 rilascia la sua chiave: l'accesso è bidirezionale.

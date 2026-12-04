@@ -2,11 +2,11 @@
 
 Two ways in, nothing else (also against DNS rebinding, where a web site points its own name at 127.0.0.1):
 - local: Host 127.0.0.1 or localhost, no proxy header;
-- Tailscale (`serve --tailscale`): through `tailscale serve`, on any of its ports, under a name or address of this
+- Tailscale (when a password is set): through `tailscale serve`, on any of its ports, under a name or address of this
   machine, by the account that owns it. Funnel (the public internet) and tagged devices carry no account.
 
 When a password is set (`build.py password`) every page, stream and request also needs a session, opened by typing
-it; it is required with --control and --tailscale. Only its scrypt hash is stored, outside the repository.
+it; it is required with --control. A linked computer (peers.py) comes the Tailscale way and shows its key instead. Only its scrypt hash is stored, outside the repository.
 A short password is guessable, so wrong ones lock the door for longer and longer.
 """
 import hashlib
@@ -24,6 +24,7 @@ from pathlib import Path
 PASSWORD_FILE = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "contract-factory" / "password"
 PROXY = ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "via")
 MIN_PASSWORD, MAX_LOGIN_BODY = 5, 1024
+PEER = "X-CF-Peer"  # the header carrying the key of a linked computer
 FREE_TRIES, FIRST_LOCK, LONGEST_LOCK = 5, 60, 3600
 SESSION_SECONDS = 7 * 24 * 3600
 
@@ -94,6 +95,7 @@ class Access:
         self.cookie = f"cf_session_{port}"  # cookies are shared by the ports of a host: one name per server
         self.lock = threading.Lock()
         self.sessions = {}  # token -> when it ends; kept in memory: a restart asks the password again
+        self.peers = None  # the linked computers, when there is a factory to link
         self.tries = {}  # "local" | "remote" -> [wrong passwords, locked until]
 
     # ------------------------------------------------------------------ where a request comes from
@@ -126,7 +128,16 @@ class Access:
                 return value
         return ""
 
+    def peer(self, headers):
+        """The id of the linked computer making a request with its key, or None."""
+        key = headers.get(PEER)
+        if not (key and self.peers) or self.where(headers)[0] != "remote":
+            return None
+        return self.peers.granted(key)
+
     def logged(self, headers):
+        if headers.get(PEER):  # a request with a key is as good as its key
+            return bool(self.peer(headers))
         if not self.password:
             return True
         with self.lock:
@@ -134,6 +145,8 @@ class Access:
 
     def require(self, headers):
         if not self.logged(headers):
+            if headers.get(PEER):
+                raise Refused(401, "key", "chiave non più valida: ricollega le macchine")
             raise Refused(401, "login", "serve la password")
 
     def login(self, headers, given):
@@ -142,6 +155,17 @@ class Access:
         self.same_origin(headers, public)
         if not self.password:
             raise Refused(404, "nopassword", "nessuna password impostata")
+        self.check_password(kind, given)
+        with self.lock:
+            now = time.time()
+            self.sessions = {t: end for t, end in self.sessions.items() if end > now}
+            token = secrets.token_urlsafe(32)
+            self.sessions[token] = now + SESSION_SECONDS
+        secure = "; Secure" if kind == "remote" and headers.get("X-Forwarded-Proto") == "https" else ""
+        return f"{self.cookie}={token}; Path=/; HttpOnly; SameSite=Strict{secure}"
+
+    def check_password(self, kind, given):
+        """Raises unless the password is right; wrong ones lock the door for longer and longer."""
         salt, digest = self.password
         with self.lock:  # one guess at a time, so parallel requests cannot slip past the lock
             wrong, until = self.tries.get(kind, (0, 0))
@@ -156,11 +180,6 @@ class Access:
                 raise Refused(403, "password", "password sbagliata" + (f": bloccato per {lock} secondi" if lock else ""),
                               {"wait": lock})
             self.tries.pop(kind, None)
-            self.sessions = {t: end for t, end in self.sessions.items() if end > now}
-            token = secrets.token_urlsafe(32)
-            self.sessions[token] = now + SESSION_SECONDS
-        secure = "; Secure" if kind == "remote" and headers.get("X-Forwarded-Proto") == "https" else ""
-        return f"{self.cookie}={token}; Path=/; HttpOnly; SameSite=Strict{secure}"
 
 
 def icon():

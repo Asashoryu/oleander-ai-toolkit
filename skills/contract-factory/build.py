@@ -2,11 +2,13 @@
 """Build the contract-factory page, or serve it live.
 
     python3 -I build.py [--root PROJECT] [--data export.json] --out page.html     one self-contained snapshot
-    python3 -I build.py serve [--root PROJECT] [--port 8765] [--open]            live page, follows the workspace
+    python3 -I build.py add-path [FOLDER] [--agents] [--control]                 register a project (default: this folder)
+    python3 -I build.py start [--agents] [--control] [--port 8765] [--open]      live pages of all registered projects
+    python3 -I build.py list | remove-path [FOLDER] | password
 
 Without --data it runs `contract-tools export` (the copy shipped with contract-init) in the project root.
-`serve` listens on 127.0.0.1 only (access.py says who is answered: `password` sets one, `--tailscale` also answers
-the owner through `tailscale serve`). It watches the workspace (contracts, tickets, flow.json, scope.txt) once a second,
+`start` runs the one server of this computer (hub.py), which listens on 127.0.0.1 only (access.py says
+who is answered; `password` sets a password). The server watches the workspace (contracts, tickets, flow.json, scope.txt) once a second,
 runs the export again when a file changes, and pushes the new data to every open page (Server-Sent Events).
 It reads the workspace and never writes to it. `--control` adds a bar that sends messages and keys to an agent
 running in herdr (control.py, herdr.py). Standard library only.
@@ -20,6 +22,7 @@ import mimetypes
 import os
 import re
 import secrets
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -34,6 +37,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.append(str(HERE))  # -I leaves the script's folder out; last, so it shadows nothing
 import claude_sessions  # noqa: E402
 import access  # noqa: E402
+import hub  # noqa: E402
+import registry  # noqa: E402
 import refs  # noqa: E402
 import control  # noqa: E402
 from herdr import AdapterError, Herdr  # noqa: E402
@@ -73,10 +78,11 @@ def character(name):
     return {"name": name, "states": pack["states"], "icon": pack["icon"], "files": files, "dir": folder}
 
 
-def page(data, live=False, agents=False, pack=None, nonce=None):
-    """nonce: set when the control bar is on."""
+def page(data, live=False, agents=False, pack=None, nonce=None, bar=None):
+    """nonce: only the template's scripts run (set when the control bar is on, which `bar` can say apart)."""
+    bar = bool(nonce) if bar is None else bar
     js = ("window.CF_LIVE = true;" if live else "") + ("window.CF_AGENTS = true;" if agents else "")
-    if nonce:
+    if bar:
         js += "window.CF_CONTROL = true;"
     if pack:
         js += "window.CF_CHAR = " + json.dumps({k: pack[k] for k in ("name", "states", "icon")}).replace("</", "<\\/") + ";"
@@ -87,7 +93,7 @@ def page(data, live=False, agents=False, pack=None, nonce=None):
                        ("/*SCRIPT*/", (HERE / "renderer.js").read_text(encoding="utf-8")),
                        ("/*GRAPH*/", (HERE / "graph.js").read_text(encoding="utf-8")),
                        ("/*LIVEJS*/", (HERE / "live.js").read_text(encoding="utf-8")),
-                       ("/*CONTROLJS*/", (HERE / "control.js").read_text(encoding="utf-8") if nonce else ""),
+                       ("/*CONTROLJS*/", (HERE / "control.js").read_text(encoding="utf-8") if bar else ""),
                        ("/*LIVE*/", js),
                        ("/*DATA*/", data.replace("</", "<\\/"))):
         text = text.replace(mark, part, 1)
@@ -119,19 +125,26 @@ class Live:
         self.root, self.data = root, export(root)
         self.ws = workspace_of(root, self.data)
         self.version, self.cond = 0, threading.Condition()
+        self.token = secrets.token_hex(4)  # tells a reopened project from the one a page was following
         self.agent = []  # agent events, append only
         self.agents = False
         self.follower = None  # the Agents reading the transcripts, when --agents is on
         self.pack = None  # images of the chosen character
         self.control = None  # the control bar, when asked for
+        self.closed = False  # the project left the server: its threads and streams end
         self.refs = refs.Refs(root, self.ws, self.contracts)  # what the chat's references stand for
+
+    def close(self):
+        with self.cond:
+            self.closed = True
+            self.cond.notify_all()
 
     def contracts(self):
         return json.loads(self.data)["contracts"]
 
     def watch(self):
         last = fingerprint(self.ws)
-        while True:
+        while not self.closed:
             time.sleep(1)
             fp = fingerprint(self.ws)
             if fp == last:
@@ -644,7 +657,7 @@ class Agents:
                 yield from (main.parent / main.stem / "subagents").glob("*.jsonl")
 
     def watch(self):
-        while True:
+        while not self.live.closed:
             new = []
             for f in self.transcripts():
                 size = f.stat().st_size
@@ -796,6 +809,9 @@ def handler(live):
             if self.path.split("?")[0] == "/session":
                 self.send_response(204)
                 return self.end_headers()
+            if self.path.split("?")[0] == "/view":  # what a linked computer needs to draw this project itself
+                return self.answer(200, {"data": live.data, "agents": live.agents, "control": bool(live.control),
+                                         "character": (live.pack or {}).get("name", "lupin")})
             if self.path.split("?")[0] == "/history":
                 return self.history()
             if self.path.split("?")[0] in ("/ref", "/refs", "/raw"):
@@ -818,16 +834,26 @@ def handler(live):
                 self.end_headers()
                 # a new page gets the recent events (including the history opencode loaded), then the live ones
                 seen, sent = live.version, max(0, len(live.agent) - 120)
+                # a page that slept, or lost the connection, says where it was and gets only what it missed
+                at = self.headers.get("Last-Event-ID") or urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("at", [""])[0]
+                if at:
+                    try:
+                        version, count = (int(x) for x in at.split("."))
+                        seen, sent = version, min(max(count, sent), len(live.agent))
+                    except ValueError:
+                        seen = -1  # it does not know: the data again
                 try:
-                    self.wfile.write(f'event: hello\ndata: {{"boot": "{BOOT}"}}\n\n'.encode())
+                    self.wfile.write(f'id: {seen}.{sent}\nevent: hello\ndata: {{"boot": "{BOOT}.{live.token}"}}\n\n'.encode())
                     self.wfile.flush()
-                    while True:
+                    # a linked computer hears us only as long as its key is good
+                    while not live.closed and (not self.headers.get(access.PEER) or live.access.peer(self.headers)):
                         with live.cond:
                             live.cond.wait_for(lambda: live.version != seen or len(live.agent) != sent, timeout=15)
                             changed, seen, data = live.version != seen, live.version, live.data
                             fresh, sent = live.agent[sent:], len(live.agent)
-                        msg = ("event: data\ndata: " + data.replace("\n", "") + "\n\n") if changed else ""
-                        msg += "".join("event: agent\ndata: " + json.dumps(e, ensure_ascii=False) + "\n\n" for e in fresh)
+                        mark = f"id: {seen}.{sent}\n"
+                        msg = (mark + "event: data\ndata: " + data.replace("\n", "") + "\n\n") if changed else ""
+                        msg += "".join(mark + "event: agent\ndata: " + json.dumps(e, ensure_ascii=False) + "\n\n" for e in fresh)
                         msg = msg or ": keep-alive\n\n"
                         self.wfile.write(msg.encode("utf-8"))
                         self.wfile.flush()
@@ -861,50 +887,97 @@ def handler(live):
     return H
 
 
-def serve(a):
-    root = Path(a.root).resolve()
-    password = access.load_password()
-    if (a.control or a.tailscale) and not password:
-        flag = "--control" if a.control else "--tailscale"
-        raise SystemExit(f"{flag} needs a password: set one with `python3 -I {Path(__file__).resolve()} password`")
+def remote_page(view):
+    """The page of a project of a linked computer: our scripts and our characters, its data. (page, policy, pack)"""
+    data = json.dumps(json.loads(view["data"]), ensure_ascii=False)
+    name, agents = view.get("character"), view.get("agents") is True
+    pack = character(name) if agents and name in characters() else None
+    nonce = secrets.token_urlsafe(16)
+    body = page(data, live=True, agents=agents, pack=pack, nonce=nonce, bar=view.get("control") is True)
+    return body.encode("utf-8", "replace"), control.csp(nonce), pack
+
+
+def open_project(e, gate, links, defaults):
+    """A registered project, opened in the server: (it, its request handler). What the entry does not set comes from
+    the options of `start`."""
+    root = Path(e["root"])
+    if not root.is_dir():
+        raise SystemExit("the folder is no longer there: `remove-path` it")
+    agents, adapter, pane = (e.get(k) or defaults.get(k) for k in ("agents", "control", "pane"))
+    if adapter and not gate.password:
+        raise SystemExit("--control needs a password: set one with `build.py password`, then start again")
     live = Live(root)
-    live.access = access.Access(a.port, password, access.tailnet() if a.tailscale else None)
-    threading.Thread(target=live.watch, daemon=True).start()
-    if a.agents:
+    live.access = gate
+    if agents:
         live.agents = True
-        live.pack = character(a.agents)
-        ag = live.follower = Agents(root, live)
-        threading.Thread(target=ag.watch, daemon=True).start()
-        where = str(ag.dir)
-        if OPENCODE_DB.exists():
-            where += f" and opencode in {OPENCODE_DB}"
-        print(f"following agent sessions in {where} (experimental)", flush=True)
-    if a.control:
+        live.pack = character(agents)
+        live.follower = Agents(root, live)
+    if adapter:
         try:
-            adapter = ADAPTERS[a.control]()
-            live.control = control.Control(adapter, root, live.access, a.pane)
-            if live.follower:
-                live.control.linker = linker(adapter, live.follower)
-        except AdapterError as e:
-            raise SystemExit(f"--control {a.control}: {e}")
-    srv = ThreadingHTTPServer(("127.0.0.1", a.port), handler(live))
-    srv.daemon_threads = True
-    url = f"http://127.0.0.1:{a.port}/"
-    if live.control:
-        print(f"control bar on, through {a.control}: who knows the password can command the agent", flush=True)
-    if password:
-        print("password required (change it with `build.py password`, then restart)", flush=True)
-    if a.tailscale:
-        print(f"open to your Tailscale account as {live.access.tail['name']}, on any port of `tailscale serve`, for example:\n"
-              f"    tailscale serve --bg --https=8443 {url.rstrip('/')}\n"
-              f"    then https://{live.access.tail['name']}:8443/   (to close it: tailscale serve --https=8443 off)", flush=True)
-    print(f"contract-factory live on {url} · watching {live.ws} · Ctrl-C to stop", flush=True)
-    if a.open:
-        webbrowser.open(url)
+            live.control = control.Control(ADAPTERS[adapter](), root, gate, pane)
+        except AdapterError as why:
+            raise SystemExit(f"--control {adapter}: {why}") from None
+        if live.follower:
+            live.control.linker = linker(live.control.adapter, live.follower)
+
+        def record(headers, what, session):  # who made the agent act: a linked computer, or someone with the password
+            pid = gate.peer(headers)
+            who = links.label(pid) if pid else "browser via Tailscale" if gate.where(headers)[0] == "remote" else "questo computer"
+            links.record(who, root.name, what, session)
+        live.control.record = record
+    for work in [live.watch] + ([live.follower.watch] if live.follower else []):
+        threading.Thread(target=work, daemon=True).start()
+    return live, handler(live)
+
+
+def add_path(a):
+    root = Path(a.path or a.root).resolve()
+    if not root.is_dir():
+        raise SystemExit(f"{root}: not a folder")
     try:
-        srv.serve_forever()
-    except KeyboardInterrupt:
-        pass
+        export(root)  # a folder without a contract-flow workspace is refused here, with the reason
+    except RuntimeError as why:
+        raise SystemExit(f"{root}: {why}") from None
+    if a.agents:
+        character(a.agents)
+    new = registry.add(root, {"agents": a.agents, "control": a.control, "pane": a.pane})
+    print(f"{'added' if new else 'updated'} {root}\n{len(registry.load())} projects registered (a running factory shows it within a second)")
+
+
+def remove_path(a):
+    root = Path(a.path or a.root).resolve()
+    if not registry.remove(root):
+        raise SystemExit(f"{root} is not registered (see `list`)")
+    print(f"removed {root}")
+
+
+def list_paths():
+    entries = registry.projects()
+    for e in entries.values():
+        options = " ".join(f"--{k} {e[k]}" for k in ("agents", "control", "pane") if e.get(k))
+        print(f"{e['root']}  {options}".rstrip())
+    print(f"{len(entries)} projects registered in {registry.LIST}")
+
+
+def start(a):
+    """Run the contract factory of this computer with every registered project."""
+    defaults = {"agents": a.agents, "control": a.control}
+    if a.control and not access.load_password():
+        raise SystemExit(f"--control needs a password: set one with `python3 -I {Path(__file__).resolve()} password`")
+
+    def ready(url, password):
+        print(f"contract factory on {url} · {len(registry.load())} projects · Ctrl-C to stop", flush=True)
+        if not registry.load():
+            print("none yet: go to a project folder and run `build.py add-path`", flush=True)
+        if password:
+            print(f"password required. From your other devices: tailscale serve --bg --https=8443 {url.rstrip('/')}", flush=True)
+        else:
+            print("no password set (`build.py password`): this computer only", flush=True)
+        if a.open:
+            webbrowser.open(url)
+
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    hub.serve(a.port or hub.PORT, lambda e, gate, links: open_project(e, gate, links, defaults), remote_page, ready)
 
 
 def set_password():
@@ -924,25 +997,35 @@ def set_password():
 
 def main():
     ap = argparse.ArgumentParser(prog="contract-factory")
-    ap.add_argument("cmd", nargs="?", choices=["build", "serve", "password"], default="build")
+    ap.add_argument("cmd", nargs="?", choices=["build", "add-path", "remove-path", "list", "start", "password"], default="build")
+    ap.add_argument("path", nargs="?", help="with add-path and remove-path, the project folder (default: this one)")
+    ap.add_argument("--start", action="store_true", help="the same as `start`")
     ap.add_argument("--root", default=".")
     ap.add_argument("--data")
     ap.add_argument("--out")
-    ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--open", action="store_true")
+    ap.add_argument("--port", type=int, help=f"with start, the one port of the contract factory (default {hub.PORT})")
+    ap.add_argument("--open", action="store_true", help="with start, open the page in the browser")
     ap.add_argument("--agents", nargs="?", const="lupin", choices=characters(), metavar="CHARACTER",
                     help="experimental: follow the Claude Code and opencode sessions of the project; CHARACTER is one of "
                          + ", ".join(characters()) + " (default lupin)")
     ap.add_argument("--control", nargs="?", const="herdr", choices=list(ADAPTERS), metavar="TERMINAL",
                     help="experimental: send messages and keys from the page to an agent of the project (default herdr)")
-    ap.add_argument("--tailscale", action="store_true",
-                    help="with serve, also answer your Tailscale account through `tailscale serve` (needs a password)")
-    ap.add_argument("--pane", help="with --control, the only pane that can be commanded (default: any agent in the project)")
+    ap.add_argument("--pane", help="with add-path and --control, the only pane that can be commanded")
     a = ap.parse_args()
-    if a.pane and not a.control:
-        ap.error("--pane needs --control")
-    if a.cmd == "serve":
-        return serve(a)
+    if a.start:
+        a.cmd = "start"
+    if a.pane and not (a.cmd == "add-path" and a.control):
+        ap.error("--pane needs add-path and --control")
+    if a.path and a.cmd not in ("add-path", "remove-path"):
+        ap.error(f"{a.cmd} takes no folder")
+    if a.cmd == "start":
+        return start(a)
+    if a.cmd == "add-path":
+        return add_path(a)
+    if a.cmd == "remove-path":
+        return remove_path(a)
+    if a.cmd == "list":
+        return list_paths()
     if a.cmd == "password":
         return set_password()
     if not a.out:

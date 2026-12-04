@@ -1,4 +1,4 @@
-// contract-factory live mode: follows the workspace through the local server (`build.py serve`) and shows what changes.
+// contract-factory live mode: follows the workspace through the local server (`build.py start`) and shows what changes.
 // Sections: state, diff, decorate, feed and toasts, connection.
 (function () {
   const $ = s => document.querySelector(s);
@@ -100,22 +100,29 @@
     ev.forEach(e => { const key = e.k || e.c; if (key) window.__graph.pulse(key, e.bad ? "bad" : e.kind === "ok" ? "ok" : "flow"); });
   }
   const dot = $("#live");
-  function connect() {
-    const es = new EventSource("events");
-    es.addEventListener("data", m => { dot.className = "live on"; apply(JSON.parse(m.data)); });
-    es.addEventListener("hello", m => {
+  let stream = null, at = "", asleep = false;
+  function connect(resume) {
+    const es = stream = new EventSource(resume ? "events?at=" + encodeURIComponent(at || "stale") : "events");
+    const on = (name, work) => es.addEventListener(name, m => { if (m.lastEventId) at = m.lastEventId; work(m); });
+    on("data", m => { dot.className = "live on"; apply(JSON.parse(m.data)); });
+    on("hello", m => {
       // the server restarted (maybe with new code): reload the page instead of running the old one
       const boot = JSON.parse(m.data || "{}").boot;
       if (boot && window.CF_BOOT && boot !== window.CF_BOOT) return location.reload();
       window.CF_BOOT = window.CF_BOOT || boot;
       dot.className = "live on";
     });
-    es.addEventListener("agent", m => agentSay(JSON.parse(m.data)));
+    on("agent", m => agentSay(JSON.parse(m.data)));
     es.onerror = () => {
       dot.className = "live off";
       fetch("session").then(r => { if (r.status === 401) location.reload(); }).catch(() => {});  // restarted: the password again
+      // an error answer (a linked computer that went away) ends the stream for good: ask again later
+      if (es.readyState === EventSource.CLOSED) setTimeout(() => { if (stream === es && !asleep) connect(true); }, 5000);
     };
   }
+  // the factory of the computer keeps pages out of sight: they stop listening, and pick up where they were when shown
+  function sleep() { if (!stream || asleep) return; asleep = true; stream.close(); window.dispatchEvent(new Event("cf-sleep")); }
+  function wake() { if (!asleep) return; asleep = false; connect(true); window.dispatchEvent(new Event("cf-wake")); }
   if (window.CF_LIVE) { dot.hidden = false; $("#feedbtn").hidden = false; decorate(); connect(); }
   // ---- agent (experimental): one chibi for every Claude Code session, with a speech bubble
   const CHIBI = `<svg viewBox="0 0 120 150" aria-hidden="true">
@@ -176,7 +183,7 @@
   const pack = window.CF_CHAR;
   let pic = null;
   if (pack) {
-    const url = f => "/char/" + encodeURIComponent(f);
+    const url = f => "char/" + encodeURIComponent(f);  // relative: the page may be under the gateway
     const img = () => Object.assign(document.createElement("img"), { alt: pack.name });
     pic = img(); dock.querySelector(".ch-fig > svg").replaceWith(pic);
     const icon = img(); icon.src = url(pack.icon); $("#aibtn svg").replaceWith(icon);
@@ -682,5 +689,5 @@
     if (window.CF_AGENTS && !working && (!focus || focus.chat)) recall(focus ? focus.chat : "");
   }
   if (window.CF_LIVE && window.CF_AGENTS) recall("");
-  window.__live = { render: (el, text) => fullInto(el, "say", text), preview, apply, agentSay, dock, chat, select, toggleLog, onFigure: null, aiOn: () => aiOn, setAi: on => setAi(on, true) };
+  window.__live = { sleep, wake, render: (el, text) => fullInto(el, "say", text), preview, apply, agentSay, dock, chat, select, toggleLog, onFigure: null, aiOn: () => aiOn, setAi: on => setAi(on, true) };
 })();

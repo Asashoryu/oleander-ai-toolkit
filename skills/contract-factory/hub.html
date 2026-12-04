@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contract factory</title>
+<link rel="icon" type="image/svg+xml" href="__ICON__">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400..700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root { --paper: #FFF4E0; --paper-2: #F7E7C6; --card: #FFFCF4; --white: #FFF; --ink: #141414; --text-3: #55514A; --border: #D9CFBB;
+  --tomato: #FF5B3A; --yellow: #FFC93C; --mint: #7FD9A8; --blue: #9FB4FF; --soft: #FFE59A; --grid-dot: rgba(20,20,20,.2);
+  --line: 2px solid var(--ink); --sh1: 2px 2px 0 var(--ink); --sh2: 4px 4px 0 var(--ink);
+  --ui: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif; --mono: "Space Mono", ui-monospace, Menlo, Consolas, monospace;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1); }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100vh; height: 100dvh; overflow: hidden; display: flex; color: var(--ink); font: 15px/1.45 var(--ui);
+  background: var(--paper) radial-gradient(var(--grid-dot) 1px, transparent 1.2px); background-size: 22px 22px; }
+main { flex: 1; min-width: 0; display: flex; position: relative; }
+/* the projects visited are kept, one over the other; the chosen one fades in on the one shown */
+iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--paper); visibility: hidden; opacity: 0; }
+iframe.here, iframe.gone { visibility: visible; opacity: 1; }
+iframe.gone { z-index: 1; }
+iframe.here { z-index: 2; animation: arrive .3s var(--ease); }
+@keyframes arrive { from { opacity: 0; transform: translateY(var(--from, 14px)); } }
+#busy { position: fixed; z-index: 5; left: 0; top: 0; height: 4px; width: 0; background: var(--tomato); opacity: 0; }
+body.busy #busy { width: 85%; opacity: 1; transition: width 1.6s var(--ease) .12s, opacity .1s .12s; }
+#empty { margin: auto; max-width: 420px; padding: 18px 22px; text-align: center; background: var(--card); border: var(--line); border-radius: 12px; box-shadow: var(--sh2); font-weight: 500; }
+.btn { font: 700 13px var(--ui); color: var(--ink); padding: 7px 11px; border: var(--line); border-radius: 8px; background: var(--card); box-shadow: var(--sh1); cursor: pointer; }
+.btn:hover { background: var(--soft); }
+:focus-visible { outline: 3px solid #2850F5; outline-offset: 2px; }
+/* only where the shown page has no header to hold the button */
+#toggle { position: fixed; left: 12px; top: 12px; z-index: 2; }
+#toggle[aria-expanded="true"] { background: var(--yellow); }
+#toggle.ask::after { content: " !"; color: var(--tomato); }
+#gear { position: fixed; right: 12px; top: 12px; z-index: 2; }
+
+/* the boxes of the sessions stand by themselves over the space below the header: nothing behind them, and the
+   graph between and under them stays usable */
+#scrim { position: fixed; z-index: 3; left: 0; right: 0; bottom: 0; top: var(--top, 0px); background: rgba(20,20,20,.28); opacity: 0; visibility: hidden; transition: opacity .25s var(--ease), visibility .25s; }
+nav { position: fixed; z-index: 4; top: var(--top, 0px); left: 0; width: min(324px, calc(100vw - 8px)); bottom: 0; overflow: hidden auto; scrollbar-width: none; pointer-events: none; visibility: hidden; }
+nav::-webkit-scrollbar { display: none; }  /* the boxes moving past the edge would flash a bar */
+body.open nav, body.closing nav { visibility: visible; }
+@media (max-width: 899px) { body.open #scrim { opacity: 1; visibility: visible; } }
+/* construction: the boxes are laid one by one, with a small bounce; destruction knocks them off, last first */
+body.building .p, body.building .note { animation: lay .34s cubic-bezier(.34,1.56,.64,1) calc(var(--i, 0) * .06s) both; }
+body.closing .p, body.closing .note { animation: knock .18s cubic-bezier(.5,0,.75,0) calc(var(--j, 0) * .025s) both; pointer-events: none; }
+@keyframes lay { from { opacity: 0; transform: translate(-44px, -16px) rotate(-5deg) scale(.88); } }
+@keyframes knock { to { opacity: 0; transform: translate(-52px, 24px) rotate(-8deg) scale(.88); } }
+.num { margin-left: auto; flex: none; font: 700 10.5px var(--mono); color: var(--text-3); }
+.num + .bang { margin-left: 0; }
+dialog { width: min(520px, calc(100vw - 28px)); max-height: calc(100vh - 28px); overflow: auto; padding: 0; color: var(--ink); background: var(--card); border: var(--line); border-radius: 14px; box-shadow: 6px 6px 0 var(--ink); }
+dialog::backdrop { background: rgba(20,20,20,.32); }
+dialog h2 { margin: 0; padding: 14px 16px 4px; font: 700 10.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-3); }
+/* the linked computers, in the settings */
+.macs { display: flex; flex-direction: column; gap: 10px; padding: 6px 16px 12px; }
+.mac { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px; border: var(--line); border-radius: 10px; background: var(--white); }
+.mac .line { flex-basis: 100%; display: flex; gap: 8px; align-items: center; min-width: 0; }
+.mac small { font: 11px var(--mono); color: var(--text-3); overflow-wrap: anywhere; }
+input[type=text], input[type=password] { min-width: 0; font: 14px var(--ui); color: var(--ink); padding: 6px 9px; border: var(--line); border-radius: 8px; background: var(--white); }
+.mac .name { flex: 1; font-weight: 700; }
+.mac input[type=password], .add input { flex: 1 1 140px; }
+.add { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 6px; }
+.add input[type=text] { flex-basis: 100%; }
+#why { min-height: 18px; margin: 0; padding: 0 16px 8px; font-size: 13.5px; color: #B3261E; overflow-wrap: anywhere; }
+#why.ok { color: #0B7A55; }
+.p.off { opacity: .6; }
+.p.info { grid-template-columns: 1fr; }
+.opt { display: flex; gap: 10px; align-items: center; padding: 6px 16px 18px; cursor: pointer; }
+.opt input { width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 11px 16px; align-items: center; margin: 0; padding: 8px 16px 18px; }
+dt { display: flex; gap: 4px; align-items: center; justify-self: start; } dd { margin: 0; }
+kbd { min-width: 28px; padding: 2px 8px; text-align: center; font: 700 12px var(--mono); background: var(--white); border: var(--line); border-radius: 6px; box-shadow: var(--sh1); }
+header { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: var(--line); }
+header div { flex: 1; min-width: 0; }
+.eyebrow { font: 700 10.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-3); }
+h1 { margin: 0; font-size: 18px; letter-spacing: -.01em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#list { display: flex; flex-direction: column; gap: 12px; padding: 12px 16px 16px 12px; }
+.p { pointer-events: auto; flex: none; display: grid; grid-template-columns: auto 1fr; gap: 2px 11px; width: 100%; padding: 10px 11px; text-align: left; font: inherit; color: inherit;
+  background: var(--card); border: var(--line); border-radius: 11px; box-shadow: var(--sh1); cursor: pointer; transition: transform .12s var(--ease), box-shadow .12s var(--ease); }
+.p:hover { transform: translate(-1px,-1px); box-shadow: var(--sh2); }
+.p.on { background: var(--soft); box-shadow: var(--sh2); }
+.p.new { animation: arrive .35s var(--ease); }
+/* the machine the session runs on, told apart by the colour of its dot */
+.machine { grid-column: 1 / -1; display: flex; align-items: center; gap: 7px; margin: 0 0 7px; font: 700 10.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-3); overflow: hidden; white-space: nowrap; }
+.machine i { flex: none; width: 10px; height: 10px; border: 1.5px solid var(--ink); border-radius: 50%; }
+.mono { grid-row: span 2; align-self: start; width: 36px; height: 36px; display: grid; place-items: center; border: var(--line); border-radius: 8px; font: 700 14px var(--mono); text-transform: uppercase; }
+.p b { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 15.5px; }
+.p b span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.path { min-width: 0; font: 11px var(--mono); color: var(--text-3); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; }
+.tags { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.pill { display: inline-flex; align-items: center; gap: 5px; font: 700 10.5px var(--mono); padding: 2px 8px; border: 1.5px solid var(--ink); border-radius: 999px; background: var(--white); }
+.pill i { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--ink); background: var(--border); }
+.pill.working i { background: var(--mint); animation: pulse 1.6s infinite; }
+.pill.done i { background: var(--blue); }
+.pill.blocked, .pill.error { background: var(--tomato); color: var(--white); }
+.pill.blocked i { background: var(--white); }
+.pill.quiet { background: var(--paper-2); }
+.pill.error { border-radius: 7px; white-space: normal; }
+.bang { margin-left: auto; flex: none; width: 20px; height: 20px; display: grid; place-items: center; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--tomato); color: var(--white); font: 700 12px var(--mono); }
+.note { pointer-events: auto; padding: 12px; background: var(--card); border: 2px dashed var(--ink); border-radius: 11px; }
+@keyframes pulse { 50% { opacity: .35; } }
+/* the choice is made in the settings: a system with animations off (as many Linux desktops) would otherwise hide them all */
+body.still * { transition: none !important; animation: none !important; }
+</style>
+</head>
+<body>
+<div id="scrim"></div>
+<nav id="panel" aria-label="progetti">
+  <div id="list"></div>
+</nav>
+<button class="btn" id="toggle" aria-controls="panel" aria-expanded="false">☰ progetti</button>
+<button class="btn" id="gear" title="impostazioni" aria-label="impostazioni">⚙</button>
+<main><div id="empty">carico…</div></main>
+<div id="busy"></div>
+<dialog id="settings" aria-labelledby="stitle">
+  <header><div><div class="eyebrow">Contract factory</div><h1 id="stitle">Impostazioni</h1></div><button class="btn" id="sclose" title="chiudi (Esc)" aria-label="chiudi le impostazioni">✕</button></header>
+  <h2>Macchine</h2>
+  <div class="macs" id="self"></div>
+  <div class="macs" id="macs"></div>
+  <form class="add" id="add">
+    <input type="text" id="link" placeholder="link dell'altra macchina: https://nome.….ts.net:8443" autocomplete="off" required aria-label="link dell'altra macchina">
+    <input type="password" id="pass" placeholder="password di quella macchina" autocomplete="off" required aria-label="password di quella macchina">
+    <button class="btn">collega</button>
+  </form>
+  <p id="why" role="alert"></p>
+  <h2>Aspetto</h2>
+  <label class="opt"><input type="checkbox" id="motion" checked> animazioni del pannello e del cambio di workspace</label>
+  <h2>Scorciatoie</h2>
+  <dl>
+    <dt><kbd>Alt</kbd>+<kbd>W</kbd></dt><dd>mostra o nascondi i workspace</dd>
+    <dt><kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd></dt><dd>vai al workspace con quel numero</dd>
+    <dt><kbd>Alt</kbd>+<kbd>D</kbd></dt><dd>workspace precedente</dd>
+    <dt><kbd>Alt</kbd>+<kbd>F</kbd></dt><dd>workspace successivo</dd>
+    <dt><kbd>Esc</kbd></dt><dd>chiudi le impostazioni, o i workspace se li stai usando</dd>
+  </dl>
+</dialog>
+<script nonce="__NONCE__">
+const $ = id => document.getElementById(id);
+const list = $("list"), main = document.querySelector("main"), empty = $("empty"), toggle = $("toggle");
+const WORDS = { working: "lavora", blocked: "aspetta te", done: "ha finito", idle: "fermo", unknown: "stato ignoto" };
+const MACHINES = ["#5B7CFA", "#A77BF3", "#3FBF87", "#F08A4B", "#E86AA6", "#3DB5C9"];  // a dot colour for each machine, by its name
+const hue = (colours, text) => colours[[...text].reduce((n, c) => n + c.charCodeAt(0), 0) % colours.length];
+let node = "questa macchina";
+const TINTS = ["#FFC93C", "#9FB4FF", "#7FD9A8", "#FFB3A3", "#D9B8FF"];
+const KEEP = 9;  // projects kept loaded
+const kept = new Map(), known = new Set(), gone = new Set();  // gone: shown or kept projects whose machine stopped answering  // id -> its frame; ids already listed once
+let frame = null, next = null, warming = null, shown = "", projects = [], drawn = "";
+const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || "", textContent: text || "" });
+const waits = p => (p.agents || []).some(a => a.status === "blocked");
+
+function expanded() {
+  const on = document.body.classList.contains("open");
+  [toggle, ...[...kept.values()].map(f => f.button)].forEach(b => b && b.setAttribute("aria-expanded", on));
+}
+/* the header of the shown project stays free: the panel starts below it */
+function place() {
+  let top = 0;
+  try { top = frame.contentDocument.getElementById("head").getBoundingClientRect().bottom; } catch {}
+  document.body.style.setProperty("--top", Math.max(0, Math.round(top)) + "px");
+}
+let settle = null;
+function panel(on) {
+  try { localStorage.setItem("cf-panel", on ? "open" : ""); } catch {}
+  const body = document.body.classList;
+  if (on === body.contains("open")) return;
+  clearTimeout(settle); body.remove("building", "closing");
+  place();
+  const cards = [...list.children];
+  cards.forEach((c, i) => c.style.setProperty("--j", Math.min(cards.length - 1 - i, 8)));
+  void document.body.offsetWidth;  // so that an animation interrupted starts again
+  body.toggle("open", on);
+  if (!body.contains("still")) { body.add(on ? "building" : "closing"); settle = setTimeout(() => body.remove("building", "closing"), on ? 900 : 420); }
+  expanded();
+}
+function motion(on) { $("motion").checked = on; document.body.classList.toggle("still", !on); }
+$("motion").onchange = e => { motion(e.target.checked); try { localStorage.setItem("cf-motion", e.target.checked ? "" : "off"); } catch {} };
+try { motion(localStorage.getItem("cf-motion") !== "off"); } catch {}
+const flip = () => panel(!document.body.classList.contains("open"));
+toggle.onclick = flip;
+$("scrim").onclick = () => panel(false);
+const settings = () => $("settings").showModal();
+$("gear").onclick = settings;
+$("sclose").onclick = () => $("settings").close();
+
+/* Alt+W opens and closes the panel; Alt+number, Alt+D, Alt+F move between workspaces; Esc closes. Heard here and inside the shown project. */
+function keys(e) {
+  if (e.key === "Escape" && this === window && !$("settings").open && document.body.classList.contains("open")) return panel(false);
+  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code), step = e.code === "KeyD" ? -1 : e.code === "KeyF" ? 1 : 0, toggles = e.code === "KeyW";
+  if (!digit && !step && !toggles) return;
+  e.preventDefault(); e.stopPropagation();
+  if (toggles) { if (!e.repeat) flip(); return; }
+  const list = openable();
+  if (e.repeat || !list.length) return;
+  const at = list.findIndex(p => p.id === shown);
+  const to = digit ? list[digit[1] - 1] : list[at < 0 ? 0 : (at + step + list.length) % list.length];
+  if (to) open(to.id, step);
+}
+addEventListener("keydown", keys, true);
+addEventListener("resize", () => requestAnimationFrame(place));
+
+/* the buttons live in the header of the shown project (same origin); floating ones only stand in when there is none */
+function embed(f) {
+  f.button = null;
+  try {
+    f.contentWindow.addEventListener("keydown", keys, true);
+    const d = f.contentDocument, head = d.getElementById("head");
+    if (head) {
+      const make = (id, text, name) => {
+        const b = d.getElementById(id) || Object.assign(d.createElement("button"), { id, className: "btn", textContent: text, title: name });
+        b.setAttribute("aria-label", name);
+        return b;
+      };
+      const menu = f.button = make("hubbtn", "☰", "progetti (Alt+W)"), cog = make("hubgear", "⚙", "impostazioni");
+      menu.onclick = flip; cog.onclick = settings;
+      if (!menu.isConnected) head.insertBefore(menu, head.firstChild);
+      if (!cog.isConnected) head.insertBefore(cog, d.getElementById("hits"));
+    }
+  } catch { /* a page that cannot be read keeps the floating buttons */ }
+  expanded(); mark();
+}
+function mark() {
+  place();
+  const ask = projects.some(p => p.id !== shown && (p.ask || waits(p))), inside = !!(frame && frame.button) || (!frame && !!next);
+  toggle.hidden = $("gear").hidden = inside;
+  [toggle, ...[...kept.values()].map(f => f.button)].forEach(b => b && b.classList.toggle("ask", ask));
+}
+const openable = () => projects.filter(p => p.src && !p.error && !p.off);
+const live = (f, what) => { try { f.contentWindow.__live[what](); } catch { /* not a project page: nothing to quiet */ } };
+function rest(f) { setTimeout(() => { if (f !== frame && f !== next) live(f, "sleep"); }, 900); }  // once it has heard the server
+function load(id) {
+  const f = el("iframe");
+  f.dataset.id = f.title = id;
+  f.onload = () => {
+    f.ready = true; embed(f);
+    if (warming === f) { warming = null; setTimeout(warm, 400); }
+    if (f === next) setTimeout(() => arrive(f), 120);  // a moment to draw before it is shown
+    else rest(f);
+  };
+  f.src = projects.find(p => p.id === id).src;
+  kept.set(id, f); main.append(f);
+  return f;
+}
+/* load the other projects ahead, one at a time, so that moving to them is immediate */
+function warm() {
+  if (warming || next || !frame) return;
+  const p = openable().find(p => !kept.has(p.id));
+  if (p && kept.size < KEEP) warming = load(p.id);
+}
+function forget(id) {
+  const f = kept.get(id);
+  if (!f) return;
+  f.remove(); kept.delete(id);
+  if (f === frame) frame = null;
+  if (f === next) next = null;
+  if (f === warming) warming = null;
+}
+function arrive(f) {
+  if (f !== next) return;
+  const old = frame, active = document.activeElement;
+  next = null; frame = f;
+  document.body.classList.remove("busy");
+  live(f, "wake");
+  kept.delete(f.dataset.id); kept.set(f.dataset.id, f);  // most recent last
+  f.classList.remove("gone"); f.offsetHeight; f.classList.add("here");
+  if (old && old !== f) {
+    old.classList.replace("here", "gone");
+    setTimeout(() => { if (old !== frame) { old.classList.remove("gone"); live(old, "sleep"); } }, 320);
+  }
+  if (active === old || active === document.body) f.contentWindow.focus();
+  mark(); setTimeout(warm, 600);
+}
+function open(id, step) {
+  if (id && id !== shown && !openable().some(p => p.id === id)) return;
+  if (id !== shown) {
+    const place = x => projects.findIndex(p => p.id === x), down = step ? step > 0 : place(id) > place(shown);
+    const left = next;
+    shown = id; next = null; document.body.classList.remove("busy");
+    if (left && left !== warming && left.ready) rest(left);
+    if (!id) { if (frame) { frame.classList.remove("here"); live(frame, "sleep"); } frame = null; }
+    else if (!frame || frame.dataset.id !== id) {
+      if (!kept.has(id) && kept.size >= KEEP) forget([...kept.keys()].find(k => kept.get(k) !== frame));
+      const f = next = kept.get(id) || load(id);
+      f.style.setProperty("--from", down ? "14px" : "-14px");
+      if (f.ready) arrive(f); else document.body.classList.add("busy");
+    }
+    history.replaceState(null, "", id ? "#" + id : location.pathname);
+  }
+  empty.hidden = !!id;
+  drawn = ""; draw(); mark();
+}
+function tag(cls, text, title) { const s = el("span", "pill " + cls); s.title = title || ""; if (WORDS[cls]) s.append(el("i")); s.append(text); return s; }
+function dotted(name) {
+  const line = el("span", "machine"), dot = el("i");
+  dot.style.background = hue(MACHINES, name);
+  line.append(dot, name);
+  return line;
+}
+function draw() {
+  const now = JSON.stringify([projects, shown, node]);
+  if (now === drawn) return;
+  drawn = now;
+  const focused = document.activeElement && document.activeElement.dataset.id, numbered = openable();
+  list.replaceChildren(...projects.map((p, i) => {
+    const b = el("button", "p" + (p.id === shown ? " on" : "") + (p.off ? " off" : "") + (p.src ? "" : " info") + (known.size && !known.has(p.id) ? " new" : "")), tags = el("span", "tags");
+    b.dataset.id = p.id; b.title = p.root || ""; b.style.setProperty("--i", Math.min(i, 8)); b.style.setProperty("--j", Math.min(projects.length - 1 - i, 8));
+    if (!p.src) {  // a computer with nothing to open: why
+      tags.append(tag(p.bad ? "error" : "quiet", p.note));
+      b.append(dotted(p.machine), tags);
+      b.onclick = settings;
+      return b;
+    }
+    const name = el("b"), face = el("span", "mono", p.name.replace(/[^\p{L}\p{N}]/gu, "").slice(0, 2)), n = numbered.indexOf(p);
+    face.style.background = hue(TINTS, p.id);
+    name.append(el("span", "", p.name));
+    if (n >= 0 && n < 9) name.append(el("span", "num", "alt " + (n + 1)));
+    if (waits(p)) name.append(el("span", "bang", "!"));
+    if (p.off) tags.append(tag("quiet", "offline"));
+    else if (p.error) tags.append(tag("error", "non si apre: " + p.error));
+    else {
+      if (!p.agents) tags.append(tag("quiet", "agenti non disponibili"));
+      else if (!p.agents.length) tags.append(tag("quiet", "nessun agente"));
+      else p.agents.forEach(a => tags.append(tag(WORDS[a.status] ? a.status : "unknown", a.agent + " · " + (WORDS[a.status] || a.status), a.title)));
+      if (!p.control) tags.append(tag("quiet", "sola lettura"));
+    }
+    b.append(dotted(p.machine), face, name, el("span", "path", "\u200e" + p.root), tags);
+    b.onclick = () => open(p.id);
+    return b;
+  }));
+  projects.forEach(p => known.add(p.id));
+  if (!projects.length) list.append(el("div", "note", "Nessun progetto registrato: usa add-path nella cartella di un progetto."));
+  if (focused) { const again = list.querySelector(`[data-id="${CSS.escape(focused)}"]`); if (again) again.focus(); }
+}
+/* this computer's projects, then those of the linked ones */
+function gather(s) {
+  const all = s.projects.map(p => ({ ...p, src: `p/${p.id}/`, machine: s.node }));
+  for (const m of s.machines) {
+    const info = (note, bad, ask) => all.push({ id: m.id + ":", machine: m.name, note, bad, ask });
+    if (m.state === "waiting") info("ti vede: inserisci la sua password per vederla", false, true);
+    else if (m.state === "again") info("da ricollegare: serve di nuovo la sua password", true);
+    else if (m.error) info(m.error, true);
+    else if (m.projects.length) m.projects.forEach(p => all.push({ ...p, id: `${m.id}:${p.id}`, src: `m/${m.id}/p/${p.id}/`, machine: m.name, off: m.online === false, agents: m.online === false ? [] : p.agents }));
+    else info(m.online === false ? "offline" : m.online ? "nessun progetto" : "mi collego…", false);
+  }
+  return all;
+}
+
+/* the linked computers, in the settings */
+const STATES = { linked: "collegata", out: "solo in uscita", waiting: "in attesa di password", again: "da ricollegare" };
+let machinesDrawn = "";
+function say(text, ok) { $("why").textContent = text; $("why").className = ok ? "ok" : ""; }
+async function change(what, body, done) {
+  say("…", true);
+  try {
+    const r = await fetch("api/peers/" + what, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const answer = await r.json();
+    if (!r.ok) { say(answer.message || "errore " + r.status); return false; }
+    say(done, true);
+  } catch { say("la contract factory non risponde"); return false; }
+  document.activeElement && document.activeElement.blur();
+  machinesDrawn = ""; poll();
+  return true;
+}
+function drawMachines(s) {
+  const own = $("self"), others = $("macs"), box = $("settings");
+  $("add").hidden = !s.password;
+  const now = JSON.stringify([s.node, s.url, s.password, s.machines.map(m => [m.id, m.name, m.url, m.state, m.online, m.error])]);
+  if (now === machinesDrawn || (box.open && box.contains(document.activeElement) && document.activeElement.closest(".mac"))) return;
+  machinesDrawn = now;
+  const field = (value, label, save) => {
+    const i = Object.assign(el("input", "name"), { type: "text", value, maxLength: 40 });
+    i.setAttribute("aria-label", label);
+    i.onchange = () => save(i.value);
+    return i;
+  };
+  const me = el("div", "mac"), top = el("div", "line");
+  top.append(field(s.node, "nome di questa macchina", name => change("rename", { id: "self", name }, "nome cambiato")), el("span", "pill quiet", "questa macchina"));
+  me.append(top, el("small", "", !s.password ? "Per collegare altre macchine imposta una password (build.py password) e riavvia."
+    : s.url ? "il suo link, da dare all'altra: " + s.url : `Non è esposta: tailscale serve --bg --https=8443 http://127.0.0.1:${s.port}`));
+  own.replaceChildren(me);
+  others.replaceChildren(...s.machines.map(m => {
+    const row = el("div", "mac"), line = el("div", "line"), dot = el("span", "machine");
+    const colour = el("i"); colour.style.background = hue(MACHINES, m.name); dot.append(colour); dot.style.margin = "0";
+    line.append(dot, field(m.name, "nome della macchina", name => change("rename", { id: m.id, name }, "nome cambiato")),
+      el("span", "pill" + (m.state === "linked" ? "" : " quiet"), STATES[m.state]));
+    if (m.online === false) line.append(el("span", "pill error", "offline"));
+    row.append(line, el("small", "", m.url + (m.error ? " · " + m.error : "")));
+    if (m.state === "waiting" || m.state === "again") {
+      const pass = Object.assign(el("input"), { type: "password", placeholder: "password di quella macchina", autocomplete: "off" });
+      pass.setAttribute("aria-label", "password di " + m.name);
+      const go = el("button", "btn", "collega"), send = () => pass.value && change("password", { id: m.id, password: pass.value }, "collegata");
+      go.onclick = send; pass.onkeydown = e => { if (e.key === "Enter") send(); };
+      row.append(pass, go);
+    }
+    const cut = el("button", "btn", "scollega");
+    cut.onclick = () => { if (cut.textContent === "scollega") { cut.textContent = "confermi?"; setTimeout(() => cut.textContent = "scollega", 4000); } else change("remove", { id: m.id }, "scollegata"); };
+    row.append(cut);
+    return row;
+  }));
+}
+$("add").onsubmit = async e => {
+  e.preventDefault();
+  const button = e.target.querySelector("button");
+  button.disabled = true;
+  if (await change("add", { url: $("link").value, password: $("pass").value }, "collegata: sull'altra macchina inserisci la password di questa per l'accesso nei due versi")) $("link").value = "";
+  $("pass").value = ""; button.disabled = false;
+};
+let timer = null, asking = 0;
+async function poll() {
+  clearTimeout(timer);
+  const turn = ++asking;
+  try {
+    const r = await fetch("api/state");
+    if (r.status === 401) return location.reload();
+    const s = await r.json();
+    if (turn !== asking) return;
+    node = s.node; projects = gather(s); drawMachines(s);
+    if (shown && !projects.some(p => p.id === shown)) open("");
+    for (const p of projects) {  // a page of a machine that went and came back is loaded again
+      if (p.off) gone.add(p.id);
+      else if (gone.delete(p.id) && kept.has(p.id)) { const again = p.id === shown; forget(p.id); if (again) { shown = ""; open(p.id); } }
+    }
+    for (const id of [...kept.keys()]) if (id !== shown && !openable().some(p => p.id === id)) forget(id);
+    const asked = decodeURIComponent(location.hash.slice(1)), can = openable();
+    if (!shown) {
+      const first = can.some(p => p.id === asked) ? asked : can.length === 1 ? can[0].id : "";
+      if (first) open(first); else if (!drawn && projects.length) panel(true);
+    }
+    empty.textContent = projects.length ? "Scegli un progetto dal pannello." : "Nessun progetto registrato: aggiungine uno con add-path.";
+    draw(); mark(); warm();
+  } catch { if (turn !== asking) return; open(""); [...kept.keys()].forEach(forget); empty.textContent = "La contract factory non risponde: si è chiusa, o la rete manca."; }
+  timer = setTimeout(poll, 3000);
+}
+try { if (localStorage.getItem("cf-panel") === "open") document.body.classList.add("open"); } catch {}
+poll();
+</script>
+</body>
+</html>

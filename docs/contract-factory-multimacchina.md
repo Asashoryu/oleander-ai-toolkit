@@ -1,20 +1,20 @@
 # contract-factory su più macchine — disegno
 
-Stato: disegno confermato dall'utente, niente ancora implementato.
+Stato: disegno confermato dall'utente; implementati tutti i passi; il collegamento è provato con due nodi simulati su un solo PC, non ancora tra due macchine vere.
 
 ## In breve
-Ogni PC è un nodo autonomo. Su ogni nodo le factory accese si dichiarano in un registro; una portineria le raccoglie in un solo indirizzo; i nodi collegati tra loro si vedono e si comandano a vicenda. Telefono e altri dispositivi usano solo il browser, sulla rete Tailscale. Il visualizzatore non usa SSH.
+Ogni PC è un nodo autonomo, con **una sola contract factory su una sola porta**: i progetti si registrano con `add-path` e `start` li apre tutti; i nodi collegati tra loro si vedono e si comandano a vicenda. Telefono e altri dispositivi usano solo il browser, sulla rete Tailscale. Il visualizzatore non usa SSH.
 
 ## Pezzi
 | Pezzo | Cosa fa |
 |---|---|
-| Factory | `build.py serve` per un progetto, come oggi, con i suoi flag (`--agents`, `--control`) |
-| Registro | Cartella nello stato dell'utente (`~/.local/state/contract-factory/`), fuori dal repository: una voce per factory accesa. Una voce che non risponde viene tolta |
-| Portineria | Una per PC, avviata dalla prima factory se manca. È l'unica esposta con `tailscale serve` (:8443). Chiede la password e inoltra al progetto scelto. Si chiude quando non resta nessuna factory |
+| `add-path` | Registra una cartella di progetto, con le sue opzioni (`--agents`, `--control`) |
+| Registro | `projects.json` nella configurazione dell'utente, fuori dal repository: l'elenco fisso dei progetti del PC |
+| `start` | Apre il server unico (porta 8765) con tutti i progetti registrati, finché non lo si ferma. È l'unico da esporre con `tailscale serve` (:8443). Chiede la password |
 
 ## Pagina
 - **Pannello laterale** come i workspace di Ovis: macchine e, sotto ognuna, i progetti con factory accesa. Un click cambia progetto senza cambiare indirizzo.
-- Un progetto spento sparisce. Una macchina non raggiungibile resta in elenco come offline.
+- Compaiono tutti i progetti registrati; `remove-path` li toglie. Una macchina non raggiungibile resta in elenco come offline.
 - **Impostazioni:** elenco delle macchine registrate, con link, stato, e i pulsanti per inserire la password e scollegare.
 
 ## Collegare due macchine
@@ -28,7 +28,7 @@ Ogni PC è un nodo autonomo. Su ogni nodo le factory accese si dichiarano in un 
 | In attesa di password | Quella macchina entra qui; da qui non si entra ancora in lei |
 | Collegata | Accesso nei due versi |
 | Solo in uscita | Da qui si entra in lei; lei non ha ancora inserito la password di questa |
-| Offline | Non raggiungibile (PC spento o nessuna factory aperta) |
+| Offline | Non raggiungibile (PC spento o factory non avviata) |
 
 La voce in attesa nasce **solo** da un collegamento tra macchine fatto dalle impostazioni, dopo una password giusta. Un telefono o un browser che fa il login non crea voci.
 
@@ -41,7 +41,7 @@ Un progetto acceso senza `--control` si può solo guardare, anche da remoto.
 
 ## Sicurezza
 - Solo dentro la tailnet, cifrata. Restano i controlli di oggi (`access.py`): oggi è ammesso solo l'account Tailscale proprietario della macchina.
-- La password di un nodo apre anche ciò che quel nodo raggiunge: per collegare macchine serve una password lunga.
+- La password di un nodo apre anche ciò che quel nodo raggiunge: conviene lunga, ma per collegare macchine non c'è un minimo (scelta dell'utente).
 - Chiavi diverse per ogni coppia e per ogni verso, salvate con permessi solo per l'utente, revocabili.
 - Tentativi di password limitati, come oggi.
 - Registro dei comandi inviati: quando, da quale macchina, a quale sessione.
@@ -50,7 +50,7 @@ Un progetto acceso senza `--control` si può solo guardare, anche da remoto.
 - **Pannello:** per ogni progetto gli agenti con il loro stato: lavora, aspetta te, ha finito.
 - **Avvisi:** un `!` nel pannello quando un agente di un'altra macchina aspetta risposta.
 - **Nome delle macchine:** quello di Tailscale, modificabile nelle impostazioni.
-- **Password:** almeno 10 caratteri per collegare macchine. Cambiarla annulla le chiavi rilasciate, cioè i collegamenti che davano accesso a quel PC.
+- **Password:** nessun minimo in più per collegare macchine. Cambiarla annulla le chiavi rilasciate, cioè i collegamenti che davano accesso a quel PC.
 - **Account:** solo macchine dell'account Tailscale proprietario.
 - **Versioni diverse tra PC:** avviso, e funzioni non compatibili disattivate.
 
@@ -58,12 +58,12 @@ Un progetto acceso senza `--control` si può solo guardare, anche da remoto.
 - Accendere a distanza una factory spenta: non trattato per ora.
 
 ## Non verificato
-- Che la pagina di oggi funzioni inoltrata sotto un percorso della portineria.
+- Il server su un telefono e dietro `tailscale serve` reale.
 - Windows: parti del visualizzatore leggono `/proc`.
 
 ## Passi
-1. Registro delle factory accese.
-2. Portineria con login e pannello dei progetti della macchina.
+1. Registro dei progetti (`add-path`).
+2. Server unico con login e pannello dei progetti della macchina.
 3. Impostazioni e collegamento in un verso, con stato raggiungibile/offline.
 4. Voce in attesa e accesso bidirezionale; scollega.
 5. Visualizzazione e comandi sulle sessioni remote, con registro dei comandi.

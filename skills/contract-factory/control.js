@@ -283,6 +283,7 @@
     return data;
   }
 
+  let asleep = false;  // the page is kept out of sight
   async function poll() {
     clearTimeout(timer);
     const turn = ++asking, wanted = chosen;
@@ -315,7 +316,7 @@
   }
   function schedule() {
     clearTimeout(timer);
-    if (document.hidden) return;
+    if (document.hidden || asleep) return;
     const s = current(), quick = isOpen && (screenOpen || (s && s.status === "blocked"));
     timer = setTimeout(poll, offline ? 5000 : quick ? 1200 : 3000);
   }
@@ -365,7 +366,9 @@
     e.preventDefault();
     live.setAi(!live.aiOn());
   });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); else clearTimeout(timer); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && !asleep) poll(); else clearTimeout(timer); });
+  window.addEventListener("cf-sleep", () => { asleep = true; clearTimeout(timer); });
+  window.addEventListener("cf-wake", () => { asleep = false; poll(); });
 
   draw();  // hides the terminal box before the first opening can show it
   setOpen(false);

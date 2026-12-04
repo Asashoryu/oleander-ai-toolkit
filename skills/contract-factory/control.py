@@ -1,4 +1,4 @@
-"""The control bar (`serve --control`): which agent may be commanded, and what may be sent.
+"""The control bar (`--control`): which agent may be commanded, and what may be sent.
 
 Whoever gets this far can make the agent act and approve its permissions, so every request must pass access.py
 (this computer or the owner's Tailscale account, and the password), come from the page itself (Origin) and be JSON.
@@ -58,6 +58,7 @@ class Control:
             raise ValueError("the control needs a password")
         self.adapter, self.root, self.access = adapter, Path(root).resolve(), access
         self.lock = threading.Lock()  # one check-and-send at a time
+        self.record = None  # (headers, what, session id): told of every command that reached the agent
         self.linker = None  # (session, all sessions) -> id of its conversation as the page's events carry it, or None
         self.only = None
         if pane:
@@ -161,7 +162,11 @@ class Control:
             route = {"/control/state": self.state, "/control/send": self.send, "/control/key": self.press}.get(path)
             if not route:
                 raise Refused(404, "route", "richiesta sconosciuta")
-            return 200, route(q)
+            answer = route(q)
+            if self.record and path != "/control/state":
+                what = f"tasto {q.get('key')}" if path == "/control/key" else "messaggio" if q.get("submit") else "testo senza Invio"
+                self.record(headers, what, str(q.get("id"))[:80])
+            return 200, answer
         except Refused as e:
             return e.status, e.body
         except Exception as e:  # the adapter failed: tell the page, keep serving

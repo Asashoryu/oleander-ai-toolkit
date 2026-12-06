@@ -752,6 +752,11 @@ class Agents:
 def linker(adapter, follower):
     """For the control bar: the conversation an agent is in, as the events of the page name it."""
     def chat(session, peers):
+        if session["agent"] == "opencode":
+            known = session.get("session_id")
+            if isinstance(known, str) and known.startswith("ses_"):
+                follower.oc.follow(known)
+                return known
         try:
             pids = adapter.pids(session)
         except (AdapterError, AttributeError):  # no answer, or an adapter without pids

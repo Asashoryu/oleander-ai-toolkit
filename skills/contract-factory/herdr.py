@@ -44,6 +44,7 @@ class Herdr:
             raise AdapterError("herdr agent list: unexpected answer") from None
         return [{"id": a["terminal_id"], "pane": a["pane_id"], "agent": a.get("agent") or "agente",
                  "status": a.get("agent_status") or "unknown", "title": a.get("terminal_title_stripped") or "", "changes": a.get("state_change_seq"),
+                 "session_id": (a.get("agent_session") or {}).get("value") if (a.get("agent_session") or {}).get("kind") == "id" else None,
                  "dirs": [d for d in (a.get("cwd"), a.get("foreground_cwd")) if d]} for a in agents]
 
     def pids(self, s):

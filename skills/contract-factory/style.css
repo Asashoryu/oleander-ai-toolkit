@@ -55,10 +55,6 @@ main { max-width: 1280px; margin: 0 auto; padding: 22px 24px 120px; display: fle
 .tw { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: var(--line); border-radius: 6px; background: var(--white);
   font: 700 15px var(--mono); transition: transform .16s var(--ease); }
 .box.open > .bh .tw { transform: rotate(90deg); background: var(--yellow); }
-.kind { flex: none; font: 700 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; padding: 3px 7px; border: var(--line); border-radius: 6px; }
-.kind2 { flex: none; font: 700 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; padding: 3px 7px; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--white); }
-.kind2.c { background: #E4D6FF; border-style: dashed; } .gch .kind2, .gfar .kind2 { font-size: 9.5px; padding: 1px 6px; }
-.kind.root { background: var(--root); } .kind.mid { background: var(--mid); } .kind.leaf { background: var(--leaf); }
 .bh .nm { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
 .bh .id { font: 12.5px var(--mono); color: var(--text-3); }
 .bh .meta { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
@@ -154,7 +150,7 @@ span.ta { cursor: default; }
 .ico.root { background: var(--root); } .ico.leaf { background: var(--leaf); }
 .ico.dir { width: 18px; height: 12px; margin-top: 2px; border-radius: 0 3px 3px 3px; }
 .ico.dir::before { content: ""; position: absolute; left: -1.5px; top: -5px; width: 8px; height: 4px; background: inherit; border: 1.5px solid var(--ink); border-bottom: 0; border-radius: 3px 3px 0 0; }
-.ico.cpt { width: 12px; height: 12px; margin: 1px 2px; rotate: 45deg; border-radius: 2px; background: #E4D6FF; border-style: dashed; }
+.ico.cpt { width: 12px; height: 12px; margin: 1px 2px; rotate: 45deg; border-radius: 2px; border-style: dashed; }
 .tkey { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 10px 4px 2px; padding-top: 8px; border-top: 1.5px dashed var(--border); font: 10.5px var(--mono); color: var(--text-3); }
 .ico.doc { width: 12px; height: 15px; margin: 0 2px; border-radius: 2px 5px 2px 2px; }
 .ico.sh { width: 16px; border: 0; background: none; text-align: center; font-style: normal; }
@@ -205,7 +201,6 @@ body[data-mode="graph"] #collapse { display: none; }
 .gch { padding: 9px 11px 8px; border-bottom: var(--line); cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; border-radius: 10px 10px 0 0; }
 .gch:hover { background: var(--white); }
 .gch b { font-size: 15px; flex-basis: 100%; letter-spacing: -.01em; }
-.gch .kind { font-size: 9.5px; padding: 1px 6px; }
 .gid { font: 11px var(--mono); color: var(--text-3); }
 .gread { margin-left: auto; font: 700 11px var(--mono); padding: 2px 7px; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--white); cursor: pointer; }
 .gread:hover { background: var(--yellow); }
@@ -285,7 +280,6 @@ path.gk.on { stroke: var(--ink); opacity: .8; }
 /* graph: the small card is the base; a card opens to its clauses (.x), a clause opens to its text (.open) */
 .gfar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px 12px; cursor: pointer; border-radius: 10px; }
 .gfar:hover { background: var(--white); }
-.gfar .kind { font-size: 9.5px; padding: 1px 6px; }
 .gfar .gread { margin-left: auto; }
 .gfar b { flex-basis: 100%; font-size: 21px; line-height: 1.15; letter-spacing: -.015em; margin: 4px 0 6px; }
 .gfar .dots { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -845,3 +839,16 @@ body:has(#gpanel.open) #chibi:not([data-chat]) :is(.bubble,.blog){display:none}
 #head #hubbtn, #head #hubgear { position: relative; flex: none; width: 38px; justify-content: center; padding: 0; font-size: 17px; }
 #head #hubbtn[aria-expanded="true"] { background: var(--yellow); }
 #head #hubbtn.ask::after { content: "!"; position: absolute; top: -8px; right: -8px; width: 18px; height: 18px; border: 1.5px solid var(--ink); border-radius: 50%; background: var(--tomato); color: var(--white); font: 700 11px/15px var(--mono); }
+
+/* the outline says the role (yellow root, blue intermediate, green leaf) and whether it is structural (one file or folder: solid)
+   or conceptual (dashed): boxes, cards, the reader, rows of the tree */
+[data-role="root"] { --rc: #E0A100; } [data-role="mid"] { --rc: #2D5BFF; } [data-role="leaf"] { --rc: #1F9D55; }
+.box[data-role], .gcard[data-role], #gpanel[data-role] { border-color: var(--rc); box-shadow: 4px 4px 0 var(--rc); }
+.box.open[data-role], .gcard.x[data-role] { box-shadow: 6px 6px 0 var(--rc); }
+[data-shape="c"].box, [data-shape="c"].gcard, [data-shape="c"]#gpanel { border-style: dashed; }
+.box.open[data-role] > .bh, .gcard[data-role] .gch { border-bottom-color: var(--rc); }
+.tr[data-role] { border-left: 4px solid var(--rc); border-radius: 3px 7px 7px 3px; }
+.tr[data-role][data-shape="c"] { border-left-style: dashed; }
+.tr.on[data-role] { border-color: var(--rc); }
+.ico.dir, .ico.doc { border-color: var(--ink); } .ico.cpt { border-color: var(--ink); }
+#glegend s.l-rt { color: #E0A100; } #glegend s.l-md { color: #2D5BFF; } #glegend s.l-lf { color: #1F9D55; }

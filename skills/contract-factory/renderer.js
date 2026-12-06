@@ -23,7 +23,6 @@
   // structural: covers exactly one file or folder (and is named after it); conceptual: anything else
   const isDir = c => !!c.path && c.path.endsWith("/");
   const shape = c => c.kind !== "structural" ? ["c", "concettuale", "cpt"] : isDir(c) ? ["s", "strutturale", "dir"] : ["s", "strutturale", "doc"];
-  const shapePill = c => { const [cls, word] = shape(c); return `<span class="kind2 ${cls}" title="${cls === "s" ? "copre " + esc(c.path) : "copre più file o cartelle, o nessuno"}">${word}</span>`; };
 
   // ------------------------------------------------------------------ markdown
   const contractOf = href => { const m = /([a-z0-9_]+)\.md(?:#|$)/.exec(href || ""); return m && C[m[1]] ? m[1] : null; };
@@ -62,8 +61,8 @@
   function boxHTML(id, path, viaParent) {
     const c = C[id], [kc, kl] = kind(c), open = openIn(id);
     const others = c.implements.filter(p => p !== viaParent);
-    return `<div class="box" data-id="${esc(id)}" data-path="${esc(path)}">
-      <div class="bh"><span class="tw">›</span><span class="kind ${kc}">${kl}</span>${shapePill(c)}<span class="nm">${esc(c.name)}</span><span class="id">${esc(id)}</span>
+    return `<div class="box" data-id="${esc(id)}" data-path="${esc(path)}" data-shape="${shape(c)[0]}" data-role="${kc}" title="${esc(kl + ", " + (c.kind === "structural" ? "strutturale: copre " + c.path : "concettuale: copre più file o cartelle, o nessuno"))}">
+      <div class="bh"><span class="tw">›</span><span class="nm">${esc(c.name)}</span><span class="id">${esc(id)}</span>
         <span class="meta">${c.children.length ? `<span class="pill">${c.children.length} figli</span>` : ""}<span class="pill">${c.clauses.length} clausole</span>
         ${viaParent && others.length ? `<span class="pill also" title="implementa anche ${esc(others.join(", "))}">+${others.length} padri</span>` : ""}
         ${open ? `<span class="pill bad">${open} ticket aperti</span>` : ""}<span class="pill gr" data-graph="${esc(id)}" title="mostra nel grafo">grafo ◎</span></span>
@@ -127,7 +126,7 @@
 
   // ------------------------------------------------------------------ tree: the contracts as files and folders
   // The graph is a DAG: each contract has one home, the parent under which it unfolds; under its other parents it is a
-  // shortcut that leads home. The home is a structural parent whose folder holds its files (the deepest one), else a structural parent, else a parent below
+  // shortcut that leads home. The home is a structural parent (the one whose folder holds its files, the deepest), else the conceptual parent whose folder holds them, else one below
   // the root contract rather than a transverse one, else the first it implements.
   let home = {}, sel = "", reading = false;
   const unfolded = new Set(), folded = new Set();  // by the reader; the top level starts unfolded
@@ -152,7 +151,7 @@
       const score = p => { const dir = (C[p].path ? C[p].path.replace(/^\.\//, "") : commonDir(C[p].files)).replace(/\/$/, "");
         return dir && mine.length && mine.every(f => f.startsWith(dir + "/")) ? dir.split("/").length : 0; };
       const parents = c.implements.filter(p => C[p]);
-      if (parents.length) home[c.id] = parents.slice().sort((a, b) => score(b) - score(a) || (C[b].kind === "structural") - (C[a].kind === "structural") || main.has(b) - main.has(a))[0];
+      if (parents.length) home[c.id] = parents.slice().sort((a, b) => (C[b].kind === "structural") - (C[a].kind === "structural") || score(b) - score(a) || main.has(b) - main.has(a))[0];
     });
   }
   function homePath(id) { const out = []; for (let x = id; x && !out.includes(x); x = home[x]) out.unshift(x); return out; }
@@ -160,7 +159,7 @@
   function nodeHTML(id, under) {
     const c = C[id], [kc, kl] = kind(c), link = under && home[id] !== under, dir = c.children.length > 0;
     const open = !link && dir && isUnfolded(id), n = link ? 0 : openIn(id), many = c.implements.length;
-    const row = `<div class="tr${!link && sel === id ? " on" : ""}${link ? " link" : ""}"${link ? "" : ` data-id="${esc(id)}"`}>
+    const row = `<div class="tr${!link && sel === id ? " on" : ""}${link ? " link" : ""}" data-shape="${shape(c)[0]}" data-role="${kc}"${link ? "" : ` data-id="${esc(id)}"`}>
       ${dir && !link ? `<button class="ta" data-fold="${esc(id)}" aria-expanded="${open}" aria-label="apri o chiudi ${esc(id)}">›</button>` : `<span class="ta"></span>`}
       <button class="tl" data-sel="${esc(id)}" title="${esc(c.name + " · " + (link ? "scorciatoia: sta sotto " + homePath(id).slice(0, -1).join(" / ") : kl))}">
         <i class="ico ${link ? "sh" : shape(c)[2]} ${kc}">${link ? "↗" : ""}</i><span class="tx">${esc(id)}</span>

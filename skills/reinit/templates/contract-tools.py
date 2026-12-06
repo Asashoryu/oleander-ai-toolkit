@@ -43,7 +43,7 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-VERSION = 30  # raise it whenever this tool or the README format changes
+VERSION = 31  # raise it whenever this tool or the README format changes
 TYPES = {"unit", "interface", "integration", "end-to-end", "script", "ai-check", "covered-by"}
 SCRIPT_TYPES_NOT = {"ai-check", "covered-by"}
 SECTIONS = ["Purpose", "View", "Clauses", "Verification", "Notes"]
@@ -90,7 +90,7 @@ END = "<!-- contract-links:end -->"
 TODO = "_to be written_"
 STUB = "not written yet"
 MAX_LINES, MAX_ENFORCED = 300, 15  # past these the lint only asks whether to split (see size_notes)
-PARENT_MARK, OWN_MARK = "🟢", "🟡"  # before a cited clause: a parent's clause this contract enforces / one of its own
+PARENT_MARK, OWN_MARK = "🟣", "🟡"  # before a cited clause: a parent's clause this contract enforces / one of its own
 MAX_RANK_WIDTH, MAX_PARTICIPANTS = 4, 5  # a View diagram grows downwards: at most this many nodes side by side
 
 STATUSES = {"open", "resolved", "rerouted", "obsolete"}
@@ -591,7 +591,7 @@ def lint_graph(fms, errors):
         view = fm.get("_view")
         if view is not None and TODO not in view:
             marks = {}  # reference -> markers written right before it
-            for m in re.finditer(r"(?:(🟢|🟡)\s*)?(?:\[`([a-z0-9_]+#[a-z0-9_]+)`\]\([^)]*\)|`([a-z0-9_]+#[a-z0-9_]+)`)", strip_fences(view)):
+            for m in re.finditer(r"(?:(🟣|🟢|🟡)\s*)?(?:\[`([a-z0-9_]+#[a-z0-9_]+)`\]\([^)]*\)|`([a-z0-9_]+#[a-z0-9_]+)`)", strip_fences(view)):
                 marks.setdefault(m.group(2) or m.group(3), []).append(m.group(1))
             want = {f"{cid}#{n}": OWN_MARK for n in fm.get("_clauses") or []}
             for p in sorted(ancestors(fms, cid)):
@@ -2625,7 +2625,7 @@ def reply_sources(links):
 
 # --------------------------------------------------------------------------- main
 
-CITE = re.compile(r"(🟢|🟡)\s*\[?`([a-z0-9_]+)#([a-z0-9_]+)`")
+CITE = re.compile(r"(🟣|🟢|🟡)\s*\[?`([a-z0-9_]+)#([a-z0-9_]+)`")
 
 
 def cmd_export(ctx, a):
@@ -2648,7 +2648,7 @@ def cmd_export(ctx, a):
                             "on": (fm.get("_on") or {}).get(n, []), "type": v[1], "proves": v[2],
                             "file": "" if v[1] == "covered-by" else v[3], "covered_by": covers})
         view = strip_fences(secs.get("View", ""))
-        cites = [{"mark": "parent" if m.group(1) == PARENT_MARK else "own", "contract": m.group(2), "clause": m.group(3)}
+        cites = [{"mark": "parent" if m.group(1) in (PARENT_MARK, "🟢") else "own", "contract": m.group(2), "clause": m.group(3)}
                  for m in CITE.finditer(view)]
         ens = fm.get("enforces") or []
         contracts.append({"id": cid, "name": fm.get("name", cid), "root": fm.get("root") == "yes",

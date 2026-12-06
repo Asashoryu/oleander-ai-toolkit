@@ -71,6 +71,15 @@ input[type=text], input[type=password] { min-width: 0; font: 14px var(--ui); col
 #saved:empty { display: none; }
 .p.off { opacity: .6; }
 .p.info { grid-template-columns: 1fr; }
+.tabs { display: flex; gap: 8px; padding: 10px 16px 12px; border-bottom: 2px solid var(--ink); }
+.tabs .btn[aria-selected="true"] { background: var(--yellow); }
+.row { display: flex; align-items: center; gap: 12px; padding: 10px 16px; }
+.row label { flex: 1; font-weight: 500; cursor: pointer; }
+.row select { max-width: 190px; }
+.row input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
+.hint { flex: none; display: flex; gap: 3px; align-items: center; font-size: 12px; }
+.hint kbd { min-width: 0; padding: 1px 6px; font-size: 11px; }
+section[role="tabpanel"] { padding: 4px 0 8px; }
 .opt { display: flex; gap: 10px; align-items: center; padding: 6px 16px 12px; cursor: pointer; }
 .opt input { width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 11px 16px; align-items: center; margin: 0; padding: 8px 16px 18px; }
@@ -120,28 +129,44 @@ body.still * { transition: none !important; animation: none !important; }
 <div id="busy"></div>
 <dialog id="settings" aria-labelledby="stitle">
   <header><div><div class="eyebrow">Contract factory</div><h1 id="stitle">Impostazioni</h1></div><button class="btn" id="sclose" title="chiudi (Esc)" aria-label="chiudi le impostazioni">✕</button></header>
-  <h2>Macchine</h2>
-  <div class="macs" id="self"></div>
-  <div class="macs" id="macs"></div>
-  <div class="macs" id="found"></div>
-  <form class="add" id="add">
-    <input type="text" id="link" placeholder="o incolla il link: https://nome.….ts.net:8443" autocomplete="off" required aria-label="link dell'altra macchina">
-    <input type="password" id="pass" placeholder="password di quella macchina" autocomplete="off" required aria-label="password di quella macchina">
-    <button class="btn">collega</button>
-  </form>
-  <p id="why" role="alert"></p>
-  <h2>Aspetto</h2>
-  <label class="opt">avatar degli agenti <select id="avatar"></select></label>
-  <label class="opt"><input type="checkbox" id="motion" checked> animazioni del pannello e del cambio di workspace</label>
-  <p id="saved" role="alert"></p>
-  <h2>Scorciatoie</h2>
-  <dl>
-    <dt><kbd>Alt</kbd>+<kbd>W</kbd></dt><dd>mostra o nascondi i workspace</dd>
-    <dt><kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd></dt><dd>vai al workspace con quel numero</dd>
-    <dt><kbd>Alt</kbd>+<kbd>D</kbd></dt><dd>workspace precedente</dd>
-    <dt><kbd>Alt</kbd>+<kbd>F</kbd></dt><dd>workspace successivo</dd>
-    <dt><kbd>Esc</kbd></dt><dd>chiudi le impostazioni, o i workspace se li stai usando</dd>
-  </dl>
+  <div class="tabs" role="tablist" aria-label="sezioni delle impostazioni">
+    <button class="btn" role="tab" data-tab="look" id="t-look" aria-controls="p-look">Aspetto</button>
+    <button class="btn" role="tab" data-tab="macs" id="t-macs" aria-controls="p-macs">Macchine</button>
+    <button class="btn" role="tab" data-tab="keys" id="t-keys" aria-controls="p-keys">Scorciatoie</button>
+  </div>
+  <section role="tabpanel" id="p-look" aria-labelledby="t-look">
+    <div class="row"><label for="avatar">Avatar degli agenti</label><select id="avatar"></select><span class="hint"><kbd>Alt</kbd>+<kbd>A</kbd></span></div>
+    <div class="row"><label for="motion">Animazioni (pannello, cambio di workspace, grafo)</label><input type="checkbox" id="motion" checked><span class="hint"><kbd>Alt</kbd>+<kbd>M</kbd></span></div>
+    <div class="row"><label for="legend">Legenda del grafo</label><button class="btn" id="legend" type="button">mostra</button><span class="hint"><kbd>Alt</kbd>+<kbd>L</kbd></span></div>
+    <p id="saved" role="alert"></p>
+  </section>
+  <section role="tabpanel" id="p-macs" aria-labelledby="t-macs">
+    <div class="macs" id="self"></div>
+    <div class="macs" id="macs"></div>
+    <div class="macs" id="found"></div>
+    <form class="add" id="add">
+      <input type="text" id="link" placeholder="o incolla il link: https://nome.….ts.net:8443" autocomplete="off" required aria-label="link dell'altra macchina">
+      <input type="password" id="pass" placeholder="password di quella macchina" autocomplete="off" required aria-label="password di quella macchina">
+      <button class="btn">collega</button>
+    </form>
+    <p id="why" role="alert"></p>
+  </section>
+  <section role="tabpanel" id="p-keys" aria-labelledby="t-keys">
+    <dl>
+      <dt><kbd>Alt</kbd>+<kbd>W</kbd></dt><dd>mostra o nascondi i workspace</dd>
+      <dt><kbd>Alt</kbd>+<kbd>1</kbd>…<kbd>9</kbd></dt><dd>vai al workspace con quel numero</dd>
+      <dt><kbd>Alt</kbd>+<kbd>D</kbd></dt><dd>workspace precedente</dd>
+      <dt><kbd>Alt</kbd>+<kbd>F</kbd></dt><dd>workspace successivo</dd>
+      <dt><kbd>Alt</kbd>+<kbd>L</kbd></dt><dd>mostra o nascondi la legenda del grafo</dd>
+      <dt><kbd>Alt</kbd>+<kbd>A</kbd></dt><dd>scegli l'avatar degli agenti</dd>
+      <dt><kbd>Alt</kbd>+<kbd>V</kbd></dt><dd>mostra o togli l'avatar e la chat (il pulsante AI)</dd>
+      <dt><kbd>Alt</kbd>+<kbd>M</kbd></dt><dd>animazioni accese o spente</dd>
+      <dt><kbd>Alt</kbd>+<kbd>N</kbd></dt><dd>apri o chiudi le macchine collegate (collegamento tra computer)</dd>
+      <dt><kbd>Alt</kbd>+<kbd>K</kbd></dt><dd>apri o chiudi questo elenco di scorciatoie</dd>
+      <dt><kbd>Alt</kbd>+<kbd>S</kbd></dt><dd>apri o chiudi le impostazioni</dd>
+      <dt><kbd>Esc</kbd></dt><dd>chiudi le impostazioni, la legenda, o i workspace se li stai usando</dd>
+    </dl>
+  </section>
 </dialog>
 <script nonce="__NONCE__">
 const $ = id => document.getElementById(id);
@@ -178,26 +203,49 @@ function panel(on) {
   cards.forEach((c, i) => c.style.setProperty("--j", Math.min(cards.length - 1 - i, 8)));
   void document.body.offsetWidth;  // so that an animation interrupted starts again
   body.toggle("open", on);
+  kept.forEach(hold);
   if (!body.contains("still")) { body.add(on ? "building" : "closing"); settle = setTimeout(() => body.remove("building", "closing"), on ? 900 : 420); }
   expanded();
 }
 function motion(on) { $("motion").checked = on; document.body.classList.toggle("still", !on); }
-$("motion").onchange = e => { motion(e.target.checked); try { localStorage.setItem("cf-motion", e.target.checked ? "" : "off"); } catch {} };
+function setMotion(on) { motion(on); try { localStorage.setItem("cf-motion", on ? "" : "off"); } catch {} }
+$("motion").onchange = e => setMotion(e.target.checked);
 try { motion(localStorage.getItem("cf-motion") !== "off"); } catch {}
 const flip = () => panel(!document.body.classList.contains("open"));
 toggle.onclick = flip;
 $("scrim").onclick = () => panel(false);
-const settings = () => $("settings").showModal();
+/* the settings are in three sections; the one last used opens again */
+let lastTab = "look"; try { lastTab = localStorage.getItem("cf-tab") || "look"; } catch {}
+function tab(name) {
+  if (!["look", "macs", "keys"].includes(name)) name = "look";
+  document.querySelectorAll("#settings [role=tab]").forEach(b => { const on = b.dataset.tab === name; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; });
+  document.querySelectorAll("#settings [role=tabpanel]").forEach(p => p.hidden = p.id !== "p-" + name);
+  lastTab = name; try { localStorage.setItem("cf-tab", name); } catch {}
+}
+document.querySelectorAll("#settings [role=tab]").forEach(b => b.onclick = () => tab(b.dataset.tab));
+function settings(name) {
+  tab(typeof name === "string" ? name : lastTab);
+  if (!$("settings").open) $("settings").showModal();
+}
+const legend = () => { try { frame.contentWindow.__cf.legend(); } catch { /* no project shown */ } };
+function pickAvatar() {
+  settings("look");
+  const pick = $("avatar"); pick.focus();
+  try { pick.showPicker(); } catch { /* the select is focused: the arrows change it */ }
+}
 $("gear").onclick = settings;
 $("sclose").onclick = () => $("settings").close();
+$("legend").onclick = () => { $("settings").close(); legend(); };
 
 /* Alt+W opens and closes the panel; Alt+number, Alt+D, Alt+F move between workspaces; Esc closes. Heard here and inside the shown project. */
 function keys(e) {
   if (e.key === "Escape" && this === window && !$("settings").open && document.body.classList.contains("open")) return panel(false);
   if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code), step = e.code === "KeyD" ? -1 : e.code === "KeyF" ? 1 : 0, toggles = e.code === "KeyW";
-  if (!digit && !step && !toggles) return;
+  const quick = { KeyL: () => { $("settings").close(); legend(); }, KeyA: pickAvatar, KeyM: () => setMotion(!$("motion").checked), KeyV: () => { try { frame.contentDocument.getElementById("aibtn").click(); } catch { /* no project shown */ } }, KeyN: () => $("settings").open && lastTab === "macs" ? $("settings").close() : settings("macs"), KeyK: () => $("settings").open && lastTab === "keys" ? $("settings").close() : settings("keys"), KeyS: () => $("settings").open ? $("settings").close() : settings() }[e.code];
+  if (!digit && !step && !toggles && !quick) return;
   e.preventDefault(); e.stopPropagation();
+  if (quick) { if (!e.repeat) quick(); return; }
   if (toggles) { if (!e.repeat) flip(); return; }
   const list = openable();
   if (e.repeat || !list.length) return;
@@ -209,8 +257,11 @@ addEventListener("keydown", keys, true);
 addEventListener("resize", () => requestAnimationFrame(place));
 
 /* the buttons live in the header of the shown project (same origin); floating ones only stand in when there is none */
+/* the list of workspaces covers the left of the project: its legend and its message step aside, and come back after the list has gone */
+function hold(f) { try { f.contentDocument.documentElement.classList.toggle("hub-panel", document.body.classList.contains("open")); } catch {} }
 function embed(f) {
   f.button = null;
+  hold(f);
   try {
     f.contentWindow.addEventListener("keydown", keys, true);
     const d = f.contentDocument, head = d.getElementById("head");

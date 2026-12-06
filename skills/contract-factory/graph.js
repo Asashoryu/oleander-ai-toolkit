@@ -7,7 +7,7 @@
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   // GAP_X between subtrees, GAP_Y between a level and the next; leaf children from STACK_FROM up are stacked in
   // columns of about STACK_ROWS, each with a trunk TRUNK px to the left of its cards; BUS: height of the elbow above the children
-  const W = 280, GAP_X = 70, GAP_Y = 120, GAP_STACK_X = 60, GAP_STACK_Y = 26, PAD = 80, LABEL = 130, MOVE = 480;
+  const W = 280, GAP_X = 70, GAP_Y = 120, GAP_STACK_X = 60, GAP_STACK_Y = 26, PAD = 80, LABEL = 130, MOVE = 420;
   const STACK_FROM = 4, STACK_ROWS = 5, TRUNK = GAP_STACK_X / 2, GUTTER = 14, BUS = 44;
   const isOpen = t => t.status === "open" || t.status === "rerouted";
 
@@ -100,7 +100,13 @@
     };
     let x = PAD + LABEL;
     forest.forEach(b => { place(b, x); x += b.w + GAP_X; });
-    labels.innerHTML = lv.map(l => `<div class="glvl" style="left:${PAD}px;top:${top[l]}px">L${l}</div>`).join("");
+    // the level marks are kept, not redrawn, so they glide with the cards (same transition as the cards) instead of jumping
+    [...labels.children].forEach(e => { if (!lv.includes(+e.dataset.l)) e.remove(); });
+    lv.forEach(l => {
+      let e = labels.querySelector(`.glvl[data-l="${l}"]`);
+      if (!e) { e = document.createElement("div"); e.className = "glvl"; e.dataset.l = l; e.textContent = "L" + l; e.style.left = PAD + "px"; e.style.top = top[l] + "px"; labels.appendChild(e); }
+      else e.style.top = top[l] + "px";
+    });
     bounds = { w: totalW + LABEL + PAD * 2, h: bottom + PAD };
     world.style.width = bounds.w + "px"; world.style.height = bounds.h + "px";
     svg.setAttribute("width", bounds.w); svg.setAttribute("height", bounds.h);
@@ -127,28 +133,101 @@
     }).join("");
     const more = c.implements.filter(p => C[p] && p !== main[c.id]);
     const extra = more.length ? `<span class="gmulti" title="implementa anche: ${esc(more.map(p => C[p].name).join(", "))}">+${more.length} padr${more.length === 1 ? "e" : "i"}</span>` : "";
-    return `<div class="gfar" data-c="${esc(c.id)}"><button class="gread" data-read="${esc(c.id)}" title="leggi il contratto">leggi →</button><b>${esc(c.name)}</b><span class="dots">${dots}</span>${extra}</div>
-      <div class="gch" data-c="${esc(c.id)}">${nOpen ? `<span class="gt">${nOpen} ticket</span>` : nBrk ? `<span class="gt w">⚠ dipende</span>` : ""}<b>${esc(c.name)}</b>
-        <span class="gid">${esc(c.id)}</span><button class="gread" data-read="${esc(c.id)}" title="leggi il contratto">leggi →</button></div>
+    // the head is the same closed and open (so the title never changes size: the card only grows); below it, the dots or the rows
+    return `<button class="gread" data-read="${esc(c.id)}" title="leggi il contratto">leggi →</button>
+      <div class="gch" data-c="${esc(c.id)}">${window.__icon(c)}${nOpen ? `<span class="gt">${nOpen} ticket</span>` : nBrk ? `<span class="gt w">⚠ dipende</span>` : ""}<b>${esc(c.name)}</b>
+        <span class="gid">${esc(c.id)}</span></div>
+      <div class="gfar" data-c="${esc(c.id)}"><span class="dots">${dots}</span>${extra}</div>
       <div class="grows">${rows}${hidden ? `<div class="gmore">+ ${hidden} clausol${hidden === 1 ? "a" : "e"} senza legami</div>` : ""}</div>`;
   }
+  function snapshot() {
+    const out = new Map();
+    paths.forEach((p, key) => {
+      if (key[0] !== "k" || p.classList.contains("off")) return;
+      const [a, b] = key.slice(2).split(">"), ra = rowEl(a), rb = rowEl(b); if (!ra || !rb) return;
+      const rel = el => { const c = el.closest(".gcard"), r = at(el, c); return { id: c.dataset.id, x: r.x - c.offsetLeft, y: r.y - c.offsetTop, w: r.w, h: r.h }; };
+      out.set(key, { cls: p.getAttribute("class"), a: rel(ra), b: rel(rb) });
+    });
+    return out;
+  }
   function render(animate) {
-    const seen = new Set();
+    const was = lead ? snapshot() : null;  // the clause arcs before the change, with where each end sat in its card
+    const seen = new Set(), toggled = new Map();  // the cards that open or close: id -> the height they had
     D.contracts.forEach(c => {
       let el = cards.get(c.id);
       if (!el) { el = document.createElement("div"); el.className = "gcard" + (built ? " enter" : ""); el.dataset.id = c.id; world.appendChild(el); cards.set(c.id, el); }
-      el.dataset.shape = c.kind === "structural" ? "s" : "c"; el.dataset.role = c.root ? "root" : c.leaf ? "leaf" : "mid";
-      const was = el.classList.contains("x"), now = isOpenCard(c.id);
+      const was = el.classList.contains("x"), now = isOpenCard(c.id), before = el.offsetHeight;
+      if (built && was !== now) { el.classList.remove("growing"); el.style.height = ""; }
+      const old = built && was && !now && !still() ? el.innerHTML : null;  // closing: the open content is not cut at once, it fades while the box shrinks
       el.innerHTML = cardHTML(c); el.classList.toggle("x", now); seen.add(c.id);
-      if (built && was !== now) { el.classList.add("opening"); setTimeout(() => el.classList.remove("opening"), 400); }
+      if (old) {
+        const gone = document.createElement("div"); gone.className = "gold"; gone.innerHTML = old; el.appendChild(gone);
+        void gone.offsetHeight; gone.style.opacity = "0"; setTimeout(() => gone.remove(), GROW + 40);
+      }
+      if (built && was !== now) { toggled.set(c.id, before); el.classList.add("opening"); setTimeout(() => el.classList.remove("opening"), 520); }
     });
     cards.forEach((el, id) => { if (!seen.has(id)) { cards.delete(id); el.classList.add("leave"); setTimeout(() => el.remove(), 400); } });
     world.classList.toggle("moving", !!animate);
     layout();
     syncEdges(animate);
+    if (toggled.size) expand(toggled, was);
     applyFocus();
     if (animate) { trackEdges(MOVE + 60); setTimeout(() => world.classList.remove("moving"), MOVE + 60); }
     document.dispatchEvent(new CustomEvent("cf:rendered"));
+  }
+
+  // a card that opens or closes grows (or shrinks) to its new height; the arcs of the card that was clicked appear (or go) with it:
+  // the clause arcs are drawn from where each starts to where it ends (or pulled back), and over the tree line, which is never
+  // hidden, a dark stroke runs the same way. All at once, in the time the card takes.
+  const GROW = 420, NS = "http://www.w3.org/2000/svg";
+  let maskN = 0, lead = null; const ghosts = new Set();  // lead: the card the reader clicked, set by whoever opens or closes cards
+  const mk = (tag, attrs) => { const e = document.createElementNS(NS, tag); Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v)); return e; };
+  // show (or hide) an arc along its length through a mask, whatever its own style (solid, dashed, flowing)
+  function wipe(p, back) {
+    const old = p._reveal; if (old) { p.removeAttribute("mask"); old.remove(); }
+    const id = "gm" + ++maskN, mask = mk("mask", { id, maskUnits: "userSpaceOnUse", x: -60, y: -60, width: bounds.w + 120, height: bounds.h + 120 });
+    const line = mk("path", { class: "gm" + (back ? " back" : ""), pathLength: 1, d: p.getAttribute("d") || "" });
+    mask.appendChild(line); svg.querySelector("defs").appendChild(mask);
+    p.setAttribute("mask", `url(#${id})`); p._mask = line; p._reveal = mask;
+    const head = p.getAttribute("marker-end"); p.removeAttribute("marker-end");  // the arrowhead is at the end: it comes last, and goes first
+    return () => { if (p._reveal === mask) { p.removeAttribute("mask"); p._mask = p._reveal = null; } if (head && !back) p.setAttribute("marker-end", head); mask.remove(); };
+  }
+  function sweep(p, back) {  // a dark stroke over the tree line
+    const s = mk("path", { class: "gsw" + (back ? " back" : ""), pathLength: 1, d: p.getAttribute("d") || "" });
+    svg.querySelector("#gpulses").appendChild(s); p._sweep = s;
+    setTimeout(() => { s.remove(); if (p._sweep === s) p._sweep = null; }, GROW + 300);
+  }
+  const still = () => document.documentElement.classList.contains("still");  // no animations: everything changes at once
+  function expand(toggled, was) {
+    if (still()) return;
+    toggled.forEach((before, id) => {
+      const el = cards.get(id), now = el.offsetHeight;
+      if (!before || before === now) return;
+      el.classList.add("growing"); el.style.height = before + "px"; void el.offsetHeight; el.style.height = now + "px";
+      setTimeout(() => { el.classList.remove("growing"); el.style.height = ""; }, GROW + 40);
+    });
+    const touches = key => { const [a, b] = key.slice(2).split(">"), card = x => key[0] === "c" ? x : (K[x] || {}).contract; return lead && (card(a) === lead || card(b) === lead); };
+    const closing = lead && !isOpenCard(lead);
+    paths.forEach((p, key) => {
+      if (p.classList.contains("off") || p.classList.contains("enter") || !touches(key)) return;
+      if (key[0] === "c") sweep(p, closing);
+      else if (!closing) { const done = wipe(p, false); setTimeout(done, GROW + 20); }
+    });
+    if (closing && was) was.forEach((s, key) => {  // the clause arcs that go: they keep their colour, stay hooked to where their clauses were
+      const p = paths.get(key);
+      if (!p || !p.classList.contains("off") || !touches(key)) return;
+      const ghost = p.cloneNode(false); // the colour it had while the card was in focus (the focus is already gone): yellow going down from the card, violet coming up to it
+      ghost.setAttribute("class", s.cls.replace(/\b(off|leave|enter|dn|upc|on)\b/g, "").trim() + (s.a.id === lead ? " ghd" : " ghu") + " flow");  // own classes: applyFocus clears dn and upc from everything
+      p.parentNode.appendChild(ghost);
+      const f = () => {  // each end follows its card, held inside it while the card shrinks
+        const end = r => { const c = cards.get(r.id); return c ? { x: c.offsetLeft + r.x, y: c.offsetTop + Math.min(r.y, Math.max(0, c.offsetHeight - 24)), w: r.w, h: r.h, c } : null; };
+        const A = end(s.a), B = end(s.b); return A && B ? clauseArc(A, B, A.c, B.c) : null;
+      };
+      ghost.setAttribute("d", f() || ""); ghost._geo = f;
+      const done = wipe(ghost, true); ghosts.add(ghost);
+      setTimeout(() => { done(); ghosts.delete(ghost); ghost.remove(); }, GROW + 20);
+    });
+    trackEdges(GROW + 120);
   }
 
   // ------------------------------------------------------------------ edges: kept by key, so new ones draw in and old ones fade out
@@ -176,9 +255,10 @@
       return elbow([[x1, y1], [x1, busY], [tx, busY], [tx, mid], [B.offsetLeft, mid]]);
     }
     const ra = rowEl(a), rb = rowEl(b); if (!ra || !rb || !ra.closest(".gcard.x") || !rb.closest(".gcard.x")) return null;
-    const A = at(ra, ra.closest(".gcard")), B = at(rb, rb.closest(".gcard"));
-    const card = rb.closest(".gcard");
-    if (card._stack && card !== ra.closest(".gcard")) {
+    return clauseArc(at(ra, ra.closest(".gcard")), at(rb, rb.closest(".gcard")), ra.closest(".gcard"), rb.closest(".gcard"));
+  }
+  function clauseArc(A, B, cardA, card) {
+    if (card._stack && card !== cardA) {
       // into a stacked card: down the gutter left of its column, then in from the side, never behind the cards above
       const gx = card.offsetLeft - GUTTER, fromX = gx < A.x + A.w / 2 ? A.x : A.x + A.w, s = fromX === A.x ? -1 : 1;
       const y1 = A.y + 11, y2 = B.y + 11, turn = Math.max(y1, Math.min(y2, card.offsetTop - (card._y - card._bus))), m = Math.max(50, Math.abs(gx - fromX) / 2);
@@ -221,7 +301,7 @@
   }
   function trackEdges(ms) {  // follow the cards while they move
     const end = performance.now() + ms;
-    const step = () => { paths.forEach((p, key) => { const d = geometry(key); if (d) p.setAttribute("d", d); }); if (performance.now() < end) requestAnimationFrame(step); };
+    const step = () => { ghosts.forEach(x => { const d = x._geo(); if (d) { x.setAttribute("d", d); if (x._mask) x._mask.setAttribute("d", d); } }); paths.forEach((p, key) => { const d = geometry(key); if (d) { p.setAttribute("d", d); if (p._mask) p._mask.setAttribute("d", d); if (p._sweep) p._sweep.setAttribute("d", d); } }); if (performance.now() < end) requestAnimationFrame(step); };
     requestAnimationFrame(step);
   }
 
@@ -276,7 +356,9 @@
   // re-render keeping one card where it is on screen, so the view does not jump
   function rerender(anchorId) {
     const a = anchorId && cards.get(anchorId), before = a ? a._y : 0;
+    lead = anchorId || null;
     render(true);
+    lead = null;
     if (a && cards.get(anchorId)) { ty -= (cards.get(anchorId)._y - before) * sc; apply(); }
   }
   const neighbours = id => {  // the cards bound to this one by clause links, both ways
@@ -309,9 +391,8 @@
     panelC = id;
     const c = C[id], back = trail[trail.length - 1];
     const ups = c.implements.filter(p => C[p]).map(p => `<button class="gup" data-go="${esc(p)}" title="contratto padre">↑ ${esc(C[p].name)}</button>`).join("");
-    panel.dataset.shape = c.kind === "structural" ? "s" : "c"; panel.dataset.role = c.root ? "root" : c.leaf ? "leaf" : "mid";
     panel.innerHTML = `<div class="gph"><div class="gcrumbs">${back && C[back.id] ? `<button class="gup back" data-back title="torna al contratto di prima">← ${esc(C[back.id].name)}</button>` : ""}${ups}</div>
-        <b>${esc(c.name)}</b><span class="gid">${esc(id)}</span>
+        ${window.__icon(c)}<b>${esc(c.name)}</b><span class="gid">${esc(id)}</span>
         <span class="gact"><button class="gread" data-tograph title="chiudi e inquadra il contratto nel grafo">grafo ◎</button><button class="gread" data-read="${esc(id)}">albero →</button></span>
         <button class="gx" data-close title="chiudi (Esc)" aria-label="chiudi">×</button></div>
       <div class="gpb"><nav class="gtoc" aria-label="sezioni del contratto"></nav><div class="gpc" tabindex="-1">${window.__cf.body(id)}</div></div>`;
@@ -403,12 +484,16 @@
   let tx = 0, ty = 0, sc = 1;
   function apply() { world.style.transform = `translate(${tx}px,${ty}px) scale(${sc})`; }
   const animate = () => { world.style.transition = "transform .35s cubic-bezier(0.22,1,0.36,1)"; apply(); setTimeout(() => world.style.transition = "", 360); };
-  function fit() {  // the whole graph; if a card would end up under the legend, fit it in the space beside the legend
-    const r = view.getBoundingClientRect(), legend = document.getElementById("glegend");
+  { // the legend is in a window, opened from the settings of the hub (or with ? on the graph)
+    const lg = document.getElementById("glegend");
+    document.getElementById("glx").onclick = () => lg.close();
+    lg.addEventListener("click", e => { if (e.target === lg) lg.close(); });
+    window.__cf.legend = () => lg.open ? lg.close() : lg.showModal();
+  }
+  function fit() {  // the whole graph
+    const r = view.getBoundingClientRect();
     const place = left => { sc = Math.min((r.width - left) / bounds.w, r.height / bounds.h, 1); tx = left + (r.width - left - bounds.w * sc) / 2; ty = 10; };
     place(0);
-    const lw = legend.offsetWidth + 20, lh = legend.offsetHeight + 20;
-    if ([...cards.values()].some(e => tx + e._x * sc < lw && ty + (e._y + e.offsetHeight) * sc > r.height - lh)) place(lw - PAD * sc);
     apply();
   }
   // scrolling (two fingers or the wheel) moves the graph; a pinch, or Ctrl/Cmd with the wheel, zooms on the pointer
@@ -453,7 +538,7 @@
       this.show(); const [c] = target.split("#"); if (!C[c]) return;
       closePanel();
       if (!isOpenCard(c)) [c, ...neighbours(c)].forEach(x => { if (!openBy.has(x)) openBy.set(x, new Set()); openBy.get(x).add(c); });
-      render(true); setFocus(K[target] ? { k: target } : { c }, false); setTimeout(frame, MOVE + 80);
+      lead = c; render(true); lead = null; setFocus(K[target] ? { k: target } : { c }, false); setTimeout(frame, MOVE + 80);
     },
     fit: () => focus ? frame() : fit(),
     collapse: collapseAll,

@@ -2,6 +2,10 @@
 // nested inside (chinese boxes), from `contract-tools export`. Sections: index, markdown, box, body, tree, reveal, search, init.
 (function () {
   let D;
+  // the factory's settings turn motion off for every page (same origin, so they share the storage); the system's own setting is not asked
+  const stillOn = () => { try { return localStorage.getItem("cf-motion") === "off"; } catch { return false; } };
+  document.documentElement.classList.toggle("still", stillOn());
+  addEventListener("storage", e => { if (e.key === "cf-motion") document.documentElement.classList.toggle("still", stillOn()); });
   const $ = (s, el = document) => el.querySelector(s);
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -22,17 +26,21 @@
   const kind = c => c.root ? ["root", "radice"] : c.leaf ? ["leaf", "foglia"] : ["mid", "intermedio"];
   // structural: covers exactly one file or folder (and is named after it); conceptual: anything else
   const isDir = c => !!c.path && c.path.endsWith("/");
+  // one glyph says both: its shape the structure (folder or file: one path it covers; diamond: conceptual), its fill the role
+  const icon = c => { const [, word, form] = shape(c), [kc, kl] = kind(c);
+    return `<span class="ico ${form} ${kc}" title="${esc(kl + ", " + word + (c.kind === "structural" ? ": copre " + c.path : ": copre più file o cartelle, o nessuno"))}"></span>`; };
+  window.__icon = c => icon(c);
   const shape = c => c.kind !== "structural" ? ["c", "concettuale", "cpt"] : isDir(c) ? ["s", "strutturale", "dir"] : ["s", "strutturale", "doc"];
 
   // ------------------------------------------------------------------ markdown
   const contractOf = href => { const m = /([a-z0-9_]+)\.md(?:#|$)/.exec(href || ""); return m && C[m[1]] ? m[1] : null; };
-  // 🟢 parent#clause (a clause of the parent enforced here) and 🟡 this#clause (its own): the mark becomes a colour and the
+  // 🟣 parent#clause (a clause of the parent enforced here) and 🟡 this#clause (its own): the mark becomes a colour and the
   // text keeps only the clause name, the full name being the hover. The markdown of the contract is not changed
-  const CITE = /(🟢|🟡)\s*(?:\[`([a-z0-9_]+)#([a-z0-9_]+)`\]\([^)]*\)|`([a-z0-9_]+)#([a-z0-9_]+)`)/g;
+  const CITE = /(🟣|🟢|🟡)\s*(?:\[`([a-z0-9_]+)#([a-z0-9_]+)`\]\([^)]*\)|`([a-z0-9_]+)#([a-z0-9_]+)`)/g;
   const cites = text => text.split(/(```[\s\S]*?```)/).map(part => part.startsWith("```")
     ? part.replace(CITE, (_, m, c1, k1, c2, k2) => k1 || k2)  // inside a diagram: no colour possible, the name alone
     : part.replace(CITE, (_, m, c1, k1, c2, k2) => { const c = c1 || c2, k = k1 || k2;
-        return `<a class="cite ${m === "🟢" ? "g" : "y"}" href="${c}.md#clauses" data-cite="${c}#${k}" aria-label="${c}#${k}">${k}</a>`; })).join("");
+        return `<a class="cite ${m === "🟡" ? "y" : "g"}" href="${c}.md#clauses" data-cite="${c}#${k}" aria-label="${c}#${k}">${k}</a>`; })).join("");
   function md(text) {
     const src = cites(String(text || "").replace(/<a id="[^"]*"><\/a>/g, ""));
     if (!window.marked) return `<pre>${esc(src)}</pre>`;
@@ -61,8 +69,8 @@
   function boxHTML(id, path, viaParent) {
     const c = C[id], [kc, kl] = kind(c), open = openIn(id);
     const others = c.implements.filter(p => p !== viaParent);
-    return `<div class="box" data-id="${esc(id)}" data-path="${esc(path)}" data-shape="${shape(c)[0]}" data-role="${kc}" title="${esc(kl + ", " + (c.kind === "structural" ? "strutturale: copre " + c.path : "concettuale: copre più file o cartelle, o nessuno"))}">
-      <div class="bh"><span class="tw">›</span><span class="nm">${esc(c.name)}</span><span class="id">${esc(id)}</span>
+    return `<div class="box" data-id="${esc(id)}" data-path="${esc(path)}" >
+      <div class="bh"><span class="tw">›</span>${icon(c)}<span class="nm">${esc(c.name)}</span><span class="id">${esc(id)}</span>
         <span class="meta">${c.children.length ? `<span class="pill">${c.children.length} figli</span>` : ""}<span class="pill">${c.clauses.length} clausole</span>
         ${viaParent && others.length ? `<span class="pill also" title="implementa anche ${esc(others.join(", "))}">+${others.length} padri</span>` : ""}
         ${open ? `<span class="pill bad">${open} ticket aperti</span>` : ""}<span class="pill gr" data-graph="${esc(id)}" title="mostra nel grafo">grafo ◎</span></span>
@@ -98,7 +106,7 @@
     const dn = k.covered_by.map(r => chip("dn", r, r, K[r] ? K[r].text : ""));
     const upc = (up[k.key] || []).map(r => chip("up", r, r, K[r] ? K[r].text : ""));
     const on = k.on.map(x => chip("on", x, x, C[x] ? C[x].name : ""));
-    const cited = (citedBy[k.key] || []).map(x => chip("on", x, "🟢 " + x, "la View di " + x + " la cita"));
+    const cited = (citedBy[k.key] || []).map(x => chip("on", x, "🟣 " + x, "la View di " + x + " la cita"));
     const tk = (tByKey[k.key] || []).filter(isOpen).map(t => `<span class="chip tk" data-tk="${esc(t.id)}">${esc(t.id)}</span>`);
     const row = (label, xs) => xs.length ? `<span>${label}</span>${xs.join("")}` : "";
     const links = [row("coperta da", dn), row("copre", upc), row("enforced on", on), row("citata in", cited), row("ticket", tk)].filter(Boolean);
@@ -159,7 +167,7 @@
   function nodeHTML(id, under) {
     const c = C[id], [kc, kl] = kind(c), link = under && home[id] !== under, dir = c.children.length > 0;
     const open = !link && dir && isUnfolded(id), n = link ? 0 : openIn(id), many = c.implements.length;
-    const row = `<div class="tr${!link && sel === id ? " on" : ""}${link ? " link" : ""}" data-shape="${shape(c)[0]}" data-role="${kc}"${link ? "" : ` data-id="${esc(id)}"`}>
+    const row = `<div class="tr${!link && sel === id ? " on" : ""}${link ? " link" : ""}"${link ? "" : ` data-id="${esc(id)}"`}>
       ${dir && !link ? `<button class="ta" data-fold="${esc(id)}" aria-expanded="${open}" aria-label="apri o chiudi ${esc(id)}">›</button>` : `<span class="ta"></span>`}
       <button class="tl" data-sel="${esc(id)}" title="${esc(c.name + " · " + (link ? "scorciatoia: sta sotto " + homePath(id).slice(0, -1).join(" / ") : kl))}">
         <i class="ico ${link ? "sh" : shape(c)[2]} ${kc}">${link ? "↗" : ""}</i><span class="tx">${esc(id)}</span>
@@ -173,7 +181,7 @@
   function drawFiles() {
     const x = files.scrollTop;
     files.innerHTML = `<ul>${tops().map(id => nodeHTML(id, null)).join("")}</ul>
-      <p class="tkey"><i class="ico dir"></i>cartella <i class="ico doc"></i>file <i class="ico cpt"></i>concetto <span>↗ scorciatoia</span></p>`;
+      <p class="tkey"><span class="ico dir"></span>cartella <span class="ico doc"></span>file <span class="ico cpt"></span>concetto <span>↗ scorciatoia</span></p>`;
     files.scrollTop = x; rendered();
   }
   const openPaths = () => [...tree.querySelectorAll(".box.open")].map(b => b.dataset.path).sort((a, b) => a.split("/").length - b.split("/").length);

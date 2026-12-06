@@ -5,7 +5,7 @@ description: Workflow: keep a project's code and its contracts in 1:1 parity, fr
 
 # Contract flow
 
-Every part of the project is documented by a **contract**: readable documentation (plain-language text and diagrams) that enforces specific files through named **clauses**, each with a declared verification (unit, interface, integration, end-to-end, script or ai-check). Contracts follow one fixed template, checked by the lint (`contract-tools lint`), and leave no grey zone. They form a graph, from roots that document the whole system down to leaves that enforce files, where a contract can have several parents so shared requirements (security, quality) are written once. Every file of the contracted domain is either covered by a leaf or recorded in `off_contract.md`. This workflow loops until every contract conforms, every clause passes and nothing is off contract:
+Every part of the project is documented by a **contract**: readable documentation (plain-language text and diagrams) that enforces specific files through named **clauses**, each with a declared verification (unit, interface, integration, end-to-end, script or ai-check). Contracts follow one fixed template, checked by the lint (`contract-tools lint`), and leave no grey zone. They form a graph, from roots that document the whole system down to leaves that enforce files, where a contract can have several parents so shared requirements (security, quality) are written once. Every file of the contracted domain is either covered by a leaf or recorded in `off_contract/`. This workflow loops until every contract conforms, every clause passes and nothing is off contract:
 
 ```
 change contracts (grilling) → parity check → tickets → Mr. Wolf resolves code tickets
@@ -22,6 +22,7 @@ change contracts (grilling) → parity check → tickets → Mr. Wolf resolves c
 - `parity-check`: sweeps tickets, runs the lint and the verifications, finds files and decisions off contract and gaps, and opens a ticket for every discrepancy
 - `mr-wolf`: resolves code tickets one at a time
 - `mattpocock-skills:grilling` (external, used by `restructure` and `recontract`)
+- `off-contract`: keeps the `off_contract/` register complete (adds and edits its entries); automatic from this flow, or called by the user
 - `contract-handoff`: records where the flow stopped
 - `contract-tools.py` (in the tests folder): the script that lints, verifies, writes every ticket, the `off_contract` register and every structured part of a contract, regenerates the links, `INDEX.md` and the docs index, keeps the scope and the position of the flow, prints quotes and the position header, searches contracts, and writes the handoff. Skills call it; they do not edit those parts by hand.
 
@@ -29,7 +30,7 @@ The external skill comes from Matt Pocock's skills and must be installed beforeh
 
 ## Workspace
 
-All state lives in the workspace (contracts in one flat folder with a generated `INDEX.md`, the `off_contract.md` register, supporting documentation under `docs/` with its generated index, tickets, handoffs, and a README with the configuration and formats) and in the configured tests folder. Every skill reads it from there. Handoffs are always written to `<workspace>/handoff/`. Supporting documentation is evidence, not an obligation: a decision or a requirement lives in a contract or in `off_contract.md`, never only in a document.
+All state lives in the workspace (contracts in one flat folder with a generated `INDEX.md`, the `off_contract/` register, supporting documentation under `docs/` with its generated index, tickets, handoffs, and a README with the configuration and formats) and in the configured tests folder. Every skill reads it from there. Handoffs are always written to `<workspace>/handoff/`. Supporting documentation is evidence, not an obligation: a decision or a requirement lives in a contract or in `off_contract/`, never only in a document.
 
 ## While the flow is active
 
@@ -93,7 +94,7 @@ The code never expires a session, while the contract says it must after 30 minut
 contract-tools reply --outside <name> --contract <name>... --file <path>... --text "<description>" --option "<proposal>"...
 ```
 
-The entry `<name>` must be in `off_contract.md`: add it first with `outside add`, which opens `T-off_contract`. The tool prints its `Decision` and `Risk`, then the description, the numbered proposals and, at the bottom, the contracts and files given. This form **describes, it does not prescribe**: the user may continue, now or in batch before re-contracting; it does not ask permission and does not force a return to the contracts. It needs a workspace: without one, there is no register to cite.
+The entry `<name>` must be in `off_contract/`: add it first with `outside add`. The tool prints its `Description` and `Risk`, then the description, the numbered proposals and, at the bottom, the contracts and files given. This form **describes, it does not prescribe**: the user may continue, now or in batch before re-contracting; it does not ask permission and does not force a return to the contracts. It needs a workspace: without one, there is no register to cite.
 
 ```
 ⚠️ OUT OF CONTRACT · price_today
@@ -130,27 +131,28 @@ This procedure runs before answering any question or request about the system wh
 
 ### Off contract
 
-When `find` or `which-contracts` ends with `OFF CONTRACT` (exit code 3), say `off contract` and name the file or the words. Record it in `off_contract.md` with `outside add`: kind `uncontracted` for a file no leaf enforces, `requirement` for a new requirement, `decision` for a decision the user takes outside the contracts. This opens or updates `T-off_contract`.
+When `find` or `which-contracts` ends with `OFF CONTRACT` (exit code 3), say `off contract` and name the file or the words. Record it in `off_contract/` with `outside add`: type `uncontracted` for a file no leaf enforces, `requirement` for a new requirement, `decision` for a decision the user takes outside the contracts, `idea` for something discussed and not decided (it starts as a `draft`). While an idea is explored, `outside edit` changes it and each change is logged; when decided, `outside status <name> open`.
 
 Then:
 - the user may continue, now or in batch before re-contracting; the reply uses the out-of-contract form and states the risk;
 - offer `contractualize` for code that exists, and `recontract` (or `restructure` if it needs new contracts) for a new requirement, whose `clause add --ticket` writes the clause (with `--on` the contracts it is enforced on, if the contract enforces contracts), a failing stub and its ticket together.
 
-Do not present an off-contract decision as if a clause allowed it, and do not leave it only in the conversation: the register is the trace. A document under `docs/` can explain an off-contract decision, but the entry in `off_contract.md` is the record; the document is evidence. Only what **Excluded** names (`EXCLUDED`) is not governed by the flow and is handled normally; every other file must be covered by a contract.
+Do not present an off-contract decision as if a clause allowed it, and do not leave it only in the conversation: the register is the trace. A document under `docs/` can explain an off-contract decision, but the entry in `off_contract/` is the record; the document is evidence. Only what **Excluded** names (`EXCLUDED`) is not governed by the flow and is handled normally; every other file must be covered by a contract.
 
 ### Rigidity
 
 The flow is strict because it contracts other workflows, which may be as flexible inside as they like. These rules do not bend:
 
-- **No discrepancy is forgotten.** Every difference between a contract and the code, found by any skill or by the statement check, becomes a ticket the moment it is found, without asking. The user may change its direction or close it as `obsolete` with a reason; they cannot have it not opened. The project is not stable while a ticket is `open` or `rerouted`, or while `off_contract.md` has entries.
-- **Out of contract is allowed, but recorded.** A decision outside the contracts, including a change to governed code the user wants now, is allowed. Record it in `off_contract.md` with `outside add` and use the out-of-contract reply: it states the risk of desynchronization, and the user may continue now or in batch. Never present it as if a clause allowed it, and never leave it only in the conversation. The parity check still opens the code ticket for the contract/code mismatch; the register holds the intent to re-contract.
+- **No discrepancy is forgotten.** Every difference between a contract and the code, found by any skill or by the statement check, becomes a ticket the moment it is found, without asking. The user may change its direction or close it as `obsolete` with a reason; they cannot have it not opened. The project is not stable while a ticket is `open` or `rerouted`, or while `off_contract/` has entries.
+- **Tertium non datur.** Every decision, requirement, constraint or idea discussed in the project is in a contract or in `off_contract/`: there is no third place. An idea still being explored is a `draft` entry there. Not the conversation, not a ticket, a handoff, a document under `docs/`, a code comment or a memory: those can only point to where it is recorded. `off_contract/` is mandatory in every workspace and always at `<workspace>/off_contract.md` (the lint fails if it is missing: `outside init` creates it). Invoke `off-contract` for this: it checks what was said against the two places and records what is in neither (encode it with `recontract`, or it adds the entry with its risk). It runs when the user raises an idea, decision or requirement that is not going into a contract now, at the end of step 2, after a parity check that printed `OFF CONTRACT`, and before every `contract-handoff`. The user can also call it by hand (`/off-contract`).
+- **Out of contract is allowed, but recorded.** A decision outside the contracts, including a change to governed code the user wants now, is allowed. Record it in `off_contract/` with `outside add` and use the out-of-contract reply: it states the risk of desynchronization, and the user may continue now or in batch. Never present it as if a clause allowed it, and never leave it only in the conversation. The parity check still opens the code ticket for the contract/code mismatch; the register holds the intent to re-contract.
 - **Inside the contracts, code is never edited directly.** A request to change code that a clause governs becomes a requirement first (`recontract`), then a code ticket, then `mr-wolf` at step 5. Requests on excluded files are done normally. The only way out of the flow is the user stopping it, which writes a handoff.
-- **Structure goes through the tool.** Tickets, clauses, edges, scope and handoff are written only with `contract-tools`; you write prose. `off_contract.md` may be edited by hand, and the lint realigns `T-off_contract`. The lint catches anything left inconsistent.
+- **Structure goes through the tool.** Tickets, clauses, edges, scope and handoff are written only with `contract-tools`; you write prose. The entries of `off_contract/` are changed with `outside` (each change is logged). The lint catches anything left inconsistent.
 - **Keep your place.** Run `contract-tools summary` when the flow starts and after every step, and read its state instead of rereading all tickets. The scope is kept in `scope.txt` (`contract-tools scope add`) and the position in `flow.json` (`contract-tools flow`), not in your memory.
 
 ### Other rules
 
-- **Off contract entries** are recorded in `off_contract.md` and stay visible until dealt with. The lint reports `OFF CONTRACT` for a file no leaf enforces that is not recorded, and for a register out of step with `T-off_contract`.
+- **Off contract entries** are recorded in `off_contract/` and stay visible until dealt with. The lint reports `OFF CONTRACT` for a file no leaf enforces that is not recorded, and for a register that is missing or malformed. Entries are never deleted: they are closed (`completed` or `not_planned`) and stay as the history; only `open` entries keep the project from being stable.
 - **Scope tracking.** Add every contract changed and file touched to the scope with `contract-tools scope add`. It is the scope of the next parity check.
 
 ## Steps
@@ -174,16 +176,18 @@ The flow is strict because it contracts other workflows, which may be as flexibl
   - check a part of the project, or all of it (step 3)
 
 ### 2. Change contracts
-- **Entry:** a new requirement or statement, tickets with direction `contract` / `escalate` or status `rerouted`, a contract that failed the lint (`contract-tools lint`), is outdated or has a gap (found by the parity check), or entries in `off_contract.md` the user wants to re-contract. A contract fails the lint for the rules of its View (text and diagrams that grow downwards, citing its clauses and the parent clauses enforced on it) and of its clauses (`Enforced on`) as for any other.
-- **Invoke:** `recontract`. It reads `off_contract.md`: each entry it encodes is removed with `outside remove`, and `T-off_contract` closes when the register is empty. If the change is structural or a contract needs a new level, invoke `restructure`. If it is about code that has no contract, invoke `contractualize`.
+- **Entry:** a new requirement or statement, tickets with direction `contract` / `escalate` or status `rerouted`, a contract that failed the lint (`contract-tools lint`), is outdated or has a gap (found by the parity check), or entries in `off_contract/` the user wants to re-contract. A contract fails the lint for the rules of its View (text and diagrams that grow downwards, citing its clauses and the parent clauses enforced on it) and of its clauses (`Enforced on`) as for any other.
+- **Invoke:** `recontract`. It reads `off_contract/`: each entry it encodes is closed with `outside close <name> --resolution completed --note "<the contract>"`, a dropped one with `--resolution not_planned`. If the change is structural or a contract needs a new level, invoke `restructure`. If it is about code that has no contract, invoke `contractualize`.
 - **Many contracts fail at once** (typically after `reinit` updated the tool): `recontract` them in this order, because the rules depend on each other. First the `Enforced on` of every contract that enforces contracts (`clause enforced-on`), since the Views cite the parent clauses it lists; then each View, which must be text and downward `mermaid` diagrams only (a table, tree or snippet becomes a clause), must cite every own clause (🟡 before it) and every parent clause enforced on it (🟣 before it), and say what the contract does for each. Re-run the lint after each contract.
 - **Supporting documents.** A document under `docs/` whose `supports` includes a contract you changed is updated, or marked `status: superseded`; never put a decision only in a document. Links to the document from the contract, and from the document to the contract, must resolve (the lint checks them).
-- **Output:** changed contracts and verifications, added to the scope; entries removed from `off_contract.md`; the supporting documents updated.
+- **Then invoke `off-contract`**: what was discussed while changing the contracts and was left out of them goes into the register, and the entries this change encoded are closed. (It also runs whenever the user raises an idea or decision that is not going into a contract now, in any step.)
+- **Output:** changed contracts and verifications, added to the scope; entries closed in `off_contract/`; the supporting documents updated.
 
 ### 3. Parity check
 - **Invoke:** `parity-check` with the tracked scope (or what the user named).
-- It first sweeps the tickets and runs the lint: a contract that fails goes to `recontract` (step 2) before anything else is checked on it. Then it opens a ticket for every discrepancy, without asking, records every file no leaf enforces in `off_contract.md` (`outside add --kind uncontracted`), and lists contract gaps. Offer `contractualize` for each off-contract file and `recontract` for each gap or off-template contract (a gap gets its clause, a failing stub and its ticket together).
-- If a full check finds nothing, `contract-tools summary` shows no open or rerouted ticket and `off_contract.md` is empty, the project is **stable**: invoke `contract-handoff`, tell the user and stop. If a scoped check finds nothing, say so and offer a full check.
+- It first sweeps the tickets and runs the lint: a contract that fails goes to `recontract` (step 2) before anything else is checked on it. Then it opens a ticket for every discrepancy, without asking, records every file no leaf enforces in `off_contract/` (`outside add --kind uncontracted`), and lists contract gaps. Offer `contractualize` for each off-contract file and `recontract` for each gap or off-template contract (a gap gets its clause, a failing stub and its ticket together).
+- If the check printed `OFF CONTRACT`, or the user discussed things that are in no contract, invoke `off-contract` before declaring anything stable.
+- If a full check finds nothing, `contract-tools summary` shows no open or rerouted ticket and no `off_contract/` entry is `open`, the project is **stable**: invoke `contract-handoff`, tell the user and stop. If a scoped check finds nothing, say so and offer a full check.
 
 ### 4. 🛑 Tickets are open
 - Show `contract-tools summary`. Ask the user:

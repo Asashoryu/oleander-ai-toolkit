@@ -20,7 +20,8 @@
   <input type="search" id="q" placeholder="cerca contratto o clausola" autocomplete="off">
   <button class="btn" id="collapse">chiudi tutto</button>
   <button class="btn" id="aibtn" hidden aria-pressed="true" title="agente: mostra o nascondi"><svg viewBox="22 8 76 96" aria-hidden="true"><path class="ch-face" d="M30 58 Q28 92 52 100 Q60 103 68 100 Q92 92 90 58 Q88 34 60 34 Q32 34 30 58 Z"/><path class="ch-hair" d="M26 64 Q22 36 40 26 Q52 18 66 22 Q84 22 94 40 Q98 52 94 64 L88 56 L84 44 Q78 50 66 46 L70 40 Q60 46 46 44 L50 38 Q40 44 34 46 L32 58 Z M31 62 L30 86 Q34 92 37 90 L36 66 Z M89 62 L90 86 Q86 92 83 90 L84 66 Z"/><ellipse class="e" cx="46" cy="68" rx="5" ry="6.5"/><ellipse class="e" cx="74" cy="68" rx="5" ry="6.5"/><path class="m" d="M49 84 Q60 89 71 83"/></svg><span>AI</span></button>
-  <button class="btn" id="feedbtn" hidden>attività <b id="feedn">0</b></button>
+  <button class="btn" id="offbtn" aria-expanded="false" aria-controls="offpanel" title="fuori contratto: il registro di idee, decisioni, requisiti e file fuori dai contratti (Alt+O)" aria-label="fuori contratto"><svg class="bi" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2.5" stroke-dasharray="3.2 2.6"/><path d="M8 9.5h8M8 13h8M8 16.5h4.5"/></svg><b id="offn">0</b></button>
+  <button class="btn" id="feedbtn" hidden title="attività: i cambiamenti da quando la pagina è aperta" aria-label="attività"><svg class="bi" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12.5h4l2.5-7 4 13 3-9 1.5 3h4"/></svg><b id="feedn">0</b></button>
   <div id="hits"></div>
 </header>
 <section id="stats"></section>
@@ -34,6 +35,7 @@
   <aside id="gpanel" role="dialog" aria-label="contratto"></aside>
 </div>
 <div id="toasts"></div>
+<aside id="offpanel" aria-label="fuori contratto"><h3>Fuori contratto</h3><div id="offlist"></div></aside>
 <aside id="feed"><h3>Attività</h3><div id="feedlist"><p class="empty">Nessun cambiamento da quando la pagina è aperta.</p></div></aside>
 <script>/*LIVE*/</script>
 <script>window.CONTRACT_DATA = /*DATA*/;</script>

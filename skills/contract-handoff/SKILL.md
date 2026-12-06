@@ -21,7 +21,9 @@ Find the workspace through the `Contract-flow workspace:` line in `CLAUDE.md`/`A
 
 Quote a clause only with `contract-tools quote`. After the file is written, run `contract-tools flow stop`.
 
-Run `contract-tools handoff --stopped-at "<step and number>" --why "<user stopped | project stable | blocked>" --decisions "<...>" --next "<...>" --skills "<...>"` from the project root. The tool writes `<workspace>/handoff/<YYYY-MM-DD-HHMM>.md` (never overwriting an earlier one: the most recent file is the one read on resume) and fills Scope from `scope.txt`, Off contract from `off_contract.md` and Tickets from the ticket files itself. You supply only the stopped-at, decisions, next and skills texts. The sections it writes, in order:
+Before writing it, apply *tertium non datur*: invoke `off-contract`, so that every decision, requirement or idea discussed in this session is in a contract or in `off_contract/`. Whatever is in neither is recorded now, never left to this handoff or to the conversation. The handoff only points to where each one is.
+
+Run `contract-tools handoff --stopped-at "<step and number>" --why "<user stopped | project stable | blocked>" --decisions "<...>" --next "<...>" --skills "<...>"` from the project root. The tool writes `<workspace>/handoff/<YYYY-MM-DD-HHMM>.md` (never overwriting an earlier one: the most recent file is the one read on resume) and fills Scope from `scope.txt`, Off contract from `off_contract/` and Tickets from the ticket files itself. You supply only the stopped-at, decisions, next and skills texts. The sections it writes, in order:
 
 1. **Stopped at**: the flow step reached (name and number), and why it stopped (user stopped, project stable, blocked).
 2. **Scope**: contracts changed and files touched in the session, as paths. This is the scope of the next parity check.

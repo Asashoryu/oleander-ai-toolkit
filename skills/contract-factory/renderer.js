@@ -373,6 +373,46 @@
     document.title = D.project + " · contratti";
     rendered();
   }
-  load(window.CONTRACT_DATA); drawTree();
-  window.__cf = { go, toggle, show, body: id => bodyHTML(id, id), diagrams, reload(data) { load(data); drawTree(); } };
+  // ------------------------------------------------------------------ off contract: the register in a panel on the right
+  // a button next to the agent's opens the list of every entry; one entry is open at a time, whole: another opens and the one before closes,
+  // and a second click closes it too
+  let offOpen = "";
+  const offBtn = $("#offbtn"), offPanel = $("#offpanel");
+  const offShut = () => { offPanel.classList.remove("open"); offBtn.setAttribute("aria-expanded", "false"); };
+  function drawOff() {
+    const all = D.off_contract;
+    offBtn.hidden = !all;
+    if (!all) return;
+    const n = all.filter(e => e.status === "open").length;
+    $("#offn").textContent = n; 
+    const order = { open: 0, draft: 1, closed: 2 }, label = { open: "aperte", draft: "bozze", closed: "storico" };
+    const scope = e => (e.scope === "-" ? [] : e.scope.split(/[,\s]+/).filter(Boolean)).map(x => C[x] ? `<a class="oc" data-go="${esc(x)}">${esc(C[x].name)}</a>` : `<code>${esc(x)}</code>`).join(" ");
+    const entry = e => {
+      const on = e.name === offOpen, res = e.resolution ? ` · ${e.resolution.replace("_", " ")}` : "";
+      return `<div class="oe ${e.status}${on ? " on" : ""}" data-n="${esc(e.name)}"><button class="oh" aria-expanded="${on}"><b>${esc(e.name)}</b><span class="ot">${esc(e.type)}</span><span class="os ${e.status}">${e.status}${res}</span></button>`
+        + (on ? `<div class="ob"><p>${esc(e.description)}</p>${e.risk ? `<h4>Rischio</h4><p>${esc(e.risk)}</p>` : ""}${scope(e) ? `<h4>Ambito</h4><p>${scope(e)}</p>` : ""}<h4>Storico</h4><ul>${e.log.map(l => `<li>${esc(l.replace(/^- /, ""))}</li>`).join("")}</ul></div>` : "") + `</div>`;
+    };
+    let h = "";
+    ["open", "draft", "closed"].forEach(st => {
+      const mine = all.filter(e => e.status === st).sort((a, b) => b.created.localeCompare(a.created));
+      if (mine.length) h += `<h4 class="og">${label[st]} · ${mine.length}</h4>` + mine.map(entry).join("");
+    });
+    $("#offlist").innerHTML = h || `<p class="empty">Nessuna voce: tutto ciò che è stato discusso è nei contratti.</p>`;
+  }
+  offBtn.onclick = () => {
+    const open = !offPanel.classList.contains("open");
+    offPanel.classList.toggle("open", open); offBtn.setAttribute("aria-expanded", open);
+    if (open) $("#feed") && $("#feed").classList.remove("open");
+  };
+  document.addEventListener("click", e => {
+    if (e.target.closest("#feedbtn")) offShut();
+    const h = e.target.closest("#offlist .oh");
+    if (h) { const n = h.parentNode.dataset.n; offOpen = offOpen === n ? "" : n; drawOff(); return; }
+    const g = e.target.closest("#offlist [data-go]");
+    if (g) jump(g.dataset.go);
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && offPanel.classList.contains("open")) offShut(); });
+
+  load(window.CONTRACT_DATA); drawTree(); drawOff();
+  window.__cf = { go, toggle, show, body: id => bodyHTML(id, id), diagrams, reload(data) { load(data); drawTree(); drawOff(); } };
 })();

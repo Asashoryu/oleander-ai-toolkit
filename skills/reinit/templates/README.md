@@ -30,7 +30,7 @@ flowchart LR
 4. Every clause has a **verification**: how it is proven, with a type chosen from a closed list. A clause that cannot be verified is not accepted.
 5. **`contract-tools`** is the one script that does the mechanical work: it lints the contracts and tickets, runs the verifications, and writes everything structured (see **contract-tools**). A contract that fails the lint is sent to `recontract` before anything else is checked.
 6. A **parity check** runs the verifications and lists every discrepancy. **Every discrepancy becomes a ticket the moment it is found**; nothing is left in a message.
-7. The project is **stable** when every contract passes the lint, every clause passes, `off_contract.md` is empty and no ticket is open or rerouted.
+7. The project is **stable** when every contract passes the lint, every clause passes, no `off_contract/` entry is `open` and no ticket is open or rerouted.
 
 To start or resume, run `/contract-flow`.
 
@@ -55,7 +55,7 @@ To start or resume, run `/contract-flow`.
 | `contracts/` | All contracts, in one folder with no subfolders, plus the generated `INDEX.md`. |
 | `tickets/` | One file per ticket, `T-<name>.md`. Closed tickets stay here with their status. |
 | `handoff/` | Session handoffs. The most recent one says what to do next. |
-| `off_contract.md` (in the workspace) | The register of decisions, files and requirements that sit outside the contracts. Editable by hand; a non-empty register keeps `T-off_contract` open. |
+| `off_contract/` (in the workspace, mandatory) | The register of ideas, decisions, requirements and files that sit outside the contracts: one file `O-<name>.md` per entry, with a status and a log, and a generated `INDEX.md`. Closed entries stay as the history. |
 | `docs/` | Supporting documentation, less strict than the contracts. `docs/README.md` is the source of truth and the generated index; subfolders are optional. |
 | `flow.json` (in the workspace) | The position of the flow shown in the header: flow, step, contract, ticket. Written only by `contract-tools flow`; deleted when the flow stops. |
 | `scope.txt` (in the workspace) | The contracts and files touched in this flow, one per line. Written only by `contract-tools scope`. |
@@ -109,25 +109,41 @@ flowchart TD
 - **No cycles.** Several parents are allowed. A requirement shared by many contracts (security, quality) is a contract that all of them implement.
 - **Level of abstraction** is not written anywhere: the lint computes it as the distance from the roots (the longest chain upwards) and shows it in `INDEX.md`.
 - **Navigation.** The lint writes, under the title of every contract, a block with its level, then one line each for the contracts it implements, the contracts or files it enforces and what verifies it, all as links, and it writes `contracts/INDEX.md` with the map, the levels and a table file → leaf contract. Never edit these by hand.
-- **Coverage: no file is left uncovered.** Every file of the repository is covered by at least one contract, which enforces the file or a folder containing it. Only what **Excluded** names (and the workspace, `.git`, `node_modules`, caches and, with git, ignored files) is left out. A file waiting for its contract is recorded as `uncontracted` in `off_contract.md`: visible, with `T-off_contract` open, and the project not stable until a contract covers it. A file that is neither is reported as `OFF CONTRACT` and the lint fails.
+- **Coverage: no file is left uncovered.** Every file of the repository is covered by at least one contract, which enforces the file or a folder containing it. Only what **Excluded** names (and the workspace, `.git`, `node_modules`, caches and, with git, ignored files) is left out. A file waiting for its contract is recorded as `uncontracted` in `off_contract/`: visible while it is `open`, and the project not stable until a contract covers it. A file that is neither is reported as `OFF CONTRACT` and the lint fails.
 - **Large contracts.** Size alone never makes a contract wrong. The question is: **does it have parts that are understood and changed independently?** If it does, it is split: it keeps the overview and new contracts take the detail, whatever its size. If its pieces are homogeneous (the same rules, the same reason to change), it stays whole, however many they are: never invent a contract only to make another one shorter. Past ~300 lines or ~15 enforced entries the lint prints a `NOTE` that asks the question; the contract stays conforming and is checked as usual. When the answer is "keep it", `contract keep-whole <id> --reason "..."` writes `kept_whole: <reason>` in the header and the note stops. The split, or the decision to keep it whole, is always proposed and confirmed, never automatic.
 - **Built in either direction.** Top-down, a parent is written first and names the contracts it will enforce. Bottom-up, leaves are written from existing code or documents, and parents are added above them later; until then the lint reports them as orphans.
 
 ## Off contract
 
-`off_contract.md` is the register of everything that sits outside the contracts. It is descriptive, not a gate: a decision taken outside the contracts is allowed, but it is written down with its risk of desynchronization, and the register keeps `T-off_contract` open until it is empty.
+`off_contract/` is the register of everything that sits outside the contracts: an idea still being explored, a decision taken outside them, a requirement not yet contracted, a file no contract enforces. **It is mandatory in every workspace and always at `<workspace>/off_contract/`** (the lint fails if it is missing; `contract-tools outside init` creates it). With the contracts it makes *tertium non datur*: every decision, requirement, constraint or idea discussed in the project is in a contract or in this register, never anywhere else (not the conversation, a ticket, a handoff, a document or a comment: those only point to where it is recorded). It is a record, not an obligation: a decision taken outside the contracts is allowed, but it is written down with its risk of desynchronization. A **ticket** is different: it is an obligation, a mismatch between a clause and the code that must be closed.
+
+One file per entry, `off_contract/O-<name>.md` (names follow **Names**), and a generated `INDEX.md` that groups them by status:
 
 ```markdown
-| Name | Kind | Decision | Risk | Scope | Added |
-|---|---|---|---|---|---|
-| `price_today` | decision | Use a fixed price for today. | The billing contract does not describe it, so code and contracts diverge until re-contracted. | billing | 2026-11-20 |
-| `other_file` | uncontracted | No contract enforces `src/other.py`. | It can change without a clause. | src/other.py | 2026-11-20 |
+---
+name: price_today
+type: decision          # idea | decision | requirement | uncontracted
+status: open            # draft | open | closed
+scope: billing          # contracts, files or area affected; the file or folder for uncontracted
+created: 2026-11-20 10:20
+---
+
+# price_today
+
+## Description
+Use a fixed price for today.
+
+## Risk
+The billing contract does not describe it, so code and contracts diverge until re-contracted.
+
+## Log
+- 2026-11-20T10:20 · contract-tools · created · decision, open
 ```
 
-- **Kinds.** `decision` (a decision taken outside the contracts), `uncontracted` (a file no contract enforces), `requirement` (a new requirement not yet contracted).
-- **Edit it.** By hand, or with `contract-tools outside add|edit|remove`. The names follow the rules in **Names**. `Decision` and `Risk` are required; `Scope` is the contracts, files or area affected; `Added` is the date.
-- **The flow ticket.** While the register is not empty, `T-off_contract` is `open`; when the last entry is removed, it is `resolved`. A `lint` keeps the two in step, so a hand edit is enough. The ticket is the flow ticket of **Ticket format**: `kind: flow`, no clause.
-- **Re-contracting.** `recontract` reads the register. Each entry is either encoded in a contract or accepted as excluded (added to **Excluded**), and then removed; the ticket closes only when the register is empty.
+- **Status.** `draft`: an idea being explored, free to change; it does not stop the project from being stable. `open`: outside the contracts, with its risk; the project is not stable while one is open. `closed`: with a `resolution` (`completed`: it is now in a contract, or accepted as excluded, and the note says where; `not_planned`: dropped, and the note says why). Closed entries are never deleted: they are the history.
+- **Types.** `idea` (a thing discussed and not decided), `decision` (taken outside the contracts), `requirement` (a new one, not yet contracted), `uncontracted` (a file or folder no contract enforces; `scope` is required).
+- **Edit it.** With `contract-tools outside add|edit|status|close|reopen|list`: every change adds a line to the Log. A `Description` is always required, a `Risk` from the moment the entry is `open`.
+- **Re-contracting.** `recontract` reads the register. Each `open` entry is either encoded in a contract or accepted as excluded (added to **Excluded**), then closed `completed` with the note naming where; a dropped idea is closed `not_planned`.
 - **No forgotten drift.** Every entry stays visible until it is dealt with. A file that no contract enforces must be recorded as `uncontracted`; the lint fails until it is, and `which-contracts`/`find` exit 3 with `OFF CONTRACT`.
 
 ## Supporting documentation
@@ -148,8 +164,8 @@ status: draft         # draft | final | superseded
 ---
 ```
 
-- **Evidence, not obligations.** A document explains, investigates or illustrates; a decision or a requirement lives in a contract, or in `off_contract.md` when it is outside. A document never replaces a clause.
-- **A final document supports at least one contract**, or is a `reference`. A `draft` may be unattached (a use case for a requirement not yet contracted); the requirement is still recorded in `off_contract.md`.
+- **Evidence, not obligations.** A document explains, investigates or illustrates; a decision or a requirement lives in a contract, or in `off_contract/` when it is outside. A document never replaces a clause.
+- **A final document supports at least one contract**, or is a `reference`. A `draft` may be unattached (a use case for a requirement not yet contracted); the requirement is still recorded in `off_contract/`.
 - **Superseded documents stay**, with `status: superseded`; they are history, not clutter.
 - **Links.** A contract can link a document; a document can link contracts and assets. The lint checks that every link resolves and that every `supports` contract exists.
 - **Quotes.** A `quote —` block in a document is checked like one in a contract.
@@ -299,8 +315,9 @@ A clause with no verification row, or whose file is missing, is a discrepancy.
 | Stale files | a file in `<tests folder>/<contract id>/` that no Verification row cites |
 | References | a markdown link to a file or heading that does not exist; a path in backticks that does not exist; a `<contract id>#<clause>` that does not exist; a `file:line` whose line is past the end of the file. Code blocks are not checked. |
 | Size (`NOTE`, never a failure) | a contract over 300 lines or over 15 enforced entries with no `kept_whole`: ask whether it has independent parts (see **Large contracts**) |
-| Coverage | a file of the repository (not **Excluded**) that no contract covers, by name or through a folder, and that is not recorded as `uncontracted` in `off_contract.md`, printed as `OFF CONTRACT` |
-| Off contract | `off_contract.md` has no `## Items` table or the wrong columns; a name breaks **Names** or is duplicated; a kind, a decision, a risk or an `Added` date is invalid; a file enforced by no contract is not recorded as `uncontracted`; `T-off_contract` is not open while the register has entries, or not resolved when it is empty |
+| Register | `off_contract/` is missing from the workspace root (it is mandatory in every workspace; `outside init` creates it) |
+| Coverage | a file of the repository (not **Excluded**) that no contract covers, by name or through a folder, and that is not recorded as `uncontracted` in `off_contract/`, printed as `OFF CONTRACT` |
+| Off contract | an entry file of `off_contract/` with a bad name, `type`, `status`, `resolution` or `created`, wrong sections, no Description or (when open) no Risk; an uncontracted entry with no scope or a missing path; a file enforced by no contract not recorded as `uncontracted`; the old single file `off_contract.md` or a `T-off_contract` ticket left (`outside migrate` converts them) |
 | Docs | a document under `docs/` has no or invalid front matter; a `supports` contract does not exist; a `final` document supports nothing and is not a `reference`; a link or a quote does not resolve. The lint regenerates `docs/README.md`. |
 | Quotes | a `quote` block (see **Quotes and position**) whose clause does not exist, whose path does not exist, or whose text is not the clause's text |
 | Tickets | see **Ticket format** |
@@ -329,7 +346,7 @@ One script, `contract-tools.py` in the tests folder, run from the project root. 
 | `clause rename <contract> <old> <new>` | Renames the rows, the verification file and every `<contract>#<old>` |
 | `clause remove <contract> <name>` | Removes the rows and the file, and makes an open ticket on it `obsolete` |
 | `ticket new\|log\|status\|direction\|reopen\|list\|sweep` | The only way to write tickets (see **Ticket format**) |
-| `outside add <name> --kind decision\|uncontracted\|requirement --decision D --risk R [--scope S]` | Adds an entry to `off_contract.md`, opens or updates `T-off_contract`; `edit` and `remove` change or drop one; `list` prints them; `sync` realigns the ticket after a hand edit |
+| `outside add <name> --type idea\|decision\|requirement\|uncontracted --description D [--risk R] [--scope S] [--status draft\|open]` | Adds an entry file to `off_contract/` (an idea starts as `draft`, the others `open`, which needs a Risk); `edit` changes it, `status <name> draft\|open` moves it, `close <name> --resolution completed\|not_planned --note N` closes it, `reopen` reopens it, `list [--all]` prints them, `init` creates the folder, `migrate` turns an old `off_contract.md` and `T-off_contract` into entry files, `sync` regenerates the index; every change is logged |
 | `doc new <name> --kind report\|research\|use-case\|reference --title T [--supports a,b] [--status draft] [--folder F]` | Creates `docs/<name>.md` (or `docs/<folder>/<name>.md`) with the front matter; `doc list` prints the index. The prose is written by hand. |
 | `scope add\|clear\|list` | Keeps `scope.txt` |
 | `quote <contract>#<clause>` or `quote --all <contract>` | Prints the exact text of a clause as a quote, with the `path:line` of the contract. `--chat` is for a chat reply: the reference is a markdown link that opens the contract rendered; never use it in a ticket, handoff or contract |
@@ -339,9 +356,9 @@ One script, `contract-tools.py` in the tests folder, run from the project root. 
 | `flow start <name>\|step <n> <title> [--of N]\|set [--name N] [--contract c#k] [--ticket T]\|stop` | Keeps the position of the flow in `flow.json` |
 | `header --file <path[:lines]> --why <note> ...` | Prints the position header from `flow.json` and the contracts; exit 3 and no header if a file is off contract |
 | `reply --contract <name>... --file <path>... --text <description> --option <proposal>...` | Prints the one fixed format of an in-contract reply: the description, a line, the numbered proposals, and at the bottom, after 📄, the contracts and files involved, one per line. Every contract name and every existing file path, also inside the description and the proposals, becomes a link that opens it. Works without a workspace too (nothing is then linked) |
-| `reply --outside <name> --text T --option P...` | Prints the descriptive out-of-contract reply: `⚠️ OUT OF CONTRACT`, the `Decision` and `Risk` of the `off_contract` entry, the description, the numbered proposals. It informs, it does not block: the user may continue |
+| `reply --outside <name> --text T --option P...` | Prints the descriptive out-of-contract reply: `⚠️ OUT OF CONTRACT`, the `Description` and `Risk` of the `off_contract` entry, the description, the numbered proposals. It informs, it does not block: the user may continue |
 | `summary` | Tickets by status and direction, scope, lint result, and whether anything is open |
-| `export [--out FILE]` | Writes as JSON the contracts (level, edges, files, Purpose, View), every clause with its verification, `Enforced on` and `covered-by`, the 🟣/🟡 citations of each View, and the tickets with their log. Reads only, edits nothing; `contract-factory` draws it |
+| `export [--out FILE]` | Writes as JSON the contracts (level, edges, files, Purpose, View), every clause with its verification, `Enforced on` and `covered-by`, the 🟣/🟡 citations of each View, the `off_contract` entries with their log, and the tickets with their log. Reads only, edits nothing; `contract-factory` draws it |
 | `handoff --stopped-at S [--why W --decisions D --next N --skills K]` | Writes the handoff file with the fixed sections, scope and tickets filled in |
 
 ## Quotes and position
@@ -426,8 +443,6 @@ code: the contract reflects the agreed requirement; the constant is wrong.
 
 **One ticket per clause**, for the whole life of the project. A clause that fails again reopens its ticket; `ticket new` on a clause that already has one reopens it (or says it is open) instead of creating a second.
 
-**The flow ticket.** `T-off_contract` is the one ticket not tied to a clause: its front matter has `kind: flow`, `contract: -`, `clause: -` and direction `contract`. It follows `off_contract.md`: `outside add` (or a `lint` after a hand edit) opens it while the register has entries, and `outside remove` (or the lint) resolves it when the register is empty. Do not create it by hand; the lint keeps the two in step.
-
 **Log.** One line per event: `- <YYYY-MM-DDTHH:MM> · <who> · <event> · <detail>`, newest last, never edited.
 
 | Event | Detail |
@@ -447,7 +462,7 @@ code: the contract reflects the agreed requirement; the constant is wrong.
 | `resolved`, `obsolete` | `open` | `ticket reopen` |
 
 **Sweep.** `ticket sweep` runs at the start of every parity check:
-- an `open` or `rerouted` ticket whose clause or contract no longer exists becomes `obsolete` (the flow ticket is exempt);
+- an `open` or `rerouted` ticket whose clause or contract no longer exists becomes `obsolete`;
 - an `open` ticket with direction `code` whose scripted verification now passes becomes `resolved`;
 - a `resolved` ticket whose scripted verification fails again is reopened, with direction `code`.
 

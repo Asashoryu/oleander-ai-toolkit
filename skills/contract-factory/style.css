@@ -262,7 +262,7 @@ path.gk.on { stroke: var(--ink); opacity: .8; }
 .live.on i { background: var(--mint); animation: pulse 1.6s infinite; }
 .live.off { background: #FFD9D0; } .live.off i { background: var(--tomato); }
 @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(23,102,58,.6); } 70% { box-shadow: 0 0 0 8px rgba(23,102,58,0); } 100% { box-shadow: 0 0 0 0 rgba(23,102,58,0); } }
-#feedbtn b { display: inline-block; min-width: 20px; margin-left: 4px; padding: 0 5px; background: var(--ink); color: var(--card); border-radius: 999px; font: 700 11px var(--mono); }
+#feedbtn b, #offbtn b { display: inline-block; min-width: 20px; margin-left: 4px; padding: 0 5px; background: var(--ink); color: var(--card); border-radius: 999px; font: 700 11px var(--mono); }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -285,10 +285,10 @@ path.gk.on { stroke: var(--ink); opacity: .8; }
 .toast.ticket, .fe.ticket .fi { background: #FFD9D0; } .toast.ok { background: #D9F5E5; } .toast.flow { background: var(--soft); }
 .fi { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border: 1.5px solid var(--ink); border-radius: 6px; background: var(--white); font: 700 12px var(--mono); }
 
-#feed { position: fixed; top: 67px; right: 0; bottom: 0; width: 400px; max-width: 100vw; z-index: 40; background: var(--card); border-left: var(--line); box-shadow: -6px 0 0 var(--ink);
+#feed, #offpanel { position: fixed; top: 67px; right: 0; bottom: 0; width: 400px; max-width: 100vw; z-index: 40; background: var(--card); border-left: var(--line); box-shadow: -6px 0 0 var(--ink);
   padding: 14px 16px; overflow-y: auto; transform: translateX(110%); transition: transform .3s var(--ease); }
-#feed.open { transform: none; }
-#feed h3 { margin: 0 0 10px; font: 700 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-3); }
+#feed.open, #offpanel.open { transform: none; }
+#feed h3, #offpanel h3 { margin: 0 0 10px; font: 700 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-3); }
 #feed .empty { color: var(--text-3); font-size: 14px; }
 .fe { display: grid; grid-template-columns: 22px 1fr; gap: 2px 9px; padding: 8px 0; border-bottom: 1.5px dashed var(--border); font-size: 13.5px; }
 .fe[data-go] { cursor: pointer; } .fe[data-go]:hover span:not(.fi) { text-decoration: underline; }
@@ -888,3 +888,24 @@ html.hub-panel #ginfo { opacity: 0; transform: translateX(-28px); visibility: hi
 #ginfo { max-width: 320px; padding: 7px 11px; }
 #ginfo span { font-size: 13px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
+
+/* the register of what is outside the contracts: a list on the right, one entry open at a time. Grey and dashed (none of the colours that mean something else). */
+#head #feedbtn b, #head #offbtn b { margin: 0; }
+#head #offbtn, #head #feedbtn { display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; font-size: 0; }
+.bi { width: 20px; height: 20px; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#offbtn[aria-expanded="true"] { background: var(--soft); }
+#offpanel { z-index: 41; }
+#offpanel .og { margin: 14px 0 6px; font: 700 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); }
+#offpanel .oe { margin-bottom: 8px; border: 2px dashed var(--ink); border-radius: 10px; background: var(--white); }
+#offpanel .oe.on { border-style: solid; box-shadow: var(--sh1); }
+#offpanel .oe.closed { opacity: .62; }
+#offpanel .oh { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; padding: 8px 10px; text-align: left; font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; }
+#offpanel .oh b { flex: 1 1 100%; font: 700 13px var(--mono); overflow-wrap: anywhere; }
+#offpanel .ot, #offpanel .os { padding: 0 7px; border: 1.5px solid var(--ink); border-radius: 999px; font: 700 10.5px var(--mono); background: var(--card); }
+#offpanel .os.open { background: var(--ink); color: var(--card); } #offpanel .os.draft { border-style: dashed; }
+#offpanel .ob { padding: 2px 12px 12px; border-top: 2px solid var(--ink); animation: fadein .2s ease-out; }
+#offpanel .ob p { margin: 6px 0; font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; }
+#offpanel .ob h4 { margin: 10px 0 2px; font: 700 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); }
+#offpanel .ob ul { margin: 4px 0 0; padding-left: 16px; font: 11.5px/1.5 var(--mono); }
+#offpanel .oc { cursor: pointer; text-decoration: underline; }
+#offpanel .empty { color: var(--text-3); font-size: 14px; }

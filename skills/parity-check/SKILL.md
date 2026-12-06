@@ -35,9 +35,9 @@ Run these from the project root with the configured script runner. The tool does
 
 ## 3. Coverage (mechanical)
 
-The lint already printed it: every `OFF CONTRACT` line is a file of the repository (not excluded) that no contract covers and that is not in `off_contract.md`. A `FAIL` for an enforced path that does not exist is a discrepancy. Report the counts the tool printed; do not compare lists by judgement.
+The lint already printed it: every `OFF CONTRACT` line is a file of the repository (not excluded) that no contract covers and that is not in `off_contract/`. A `FAIL` for an enforced path that does not exist is a discrepancy. Report the counts the tool printed; do not compare lists by judgement.
 
-For each `OFF CONTRACT` file that is not recorded, run `contract-tools outside add <name> --kind uncontracted --decision "<what is outside>" --risk "<why it drifts>" --scope <path>`: that records it and opens or updates `T-off_contract`, so nothing is lost. Offer `contractualize` to contract it; when it is contracted, remove the entry.
+For each `OFF CONTRACT` file that is not recorded, run `contract-tools outside add <name> --type uncontracted --description "<what is outside>" --risk "<why it drifts>" --scope <path>`: that records it, so nothing is lost. Offer `contractualize` to contract it; when it is contracted, close the entry as `completed`.
 
 ## 4. Verify each clause
 
@@ -68,7 +68,7 @@ For each conforming contract in scope:
 
 **Every discrepancy becomes a ticket now, without asking.** For each clause that failed or was judged failing, run `contract-tools ticket new <name> <contract> <clause> --direction <d> --reason "<why>"` with `--problem`, `--conflict`, `--verification` and `--proposal` filled in plain words (the conflicting contract text as a quote, and the enforced file with path and line, the verification run and its output). The name follows the **Names** rules. If the clause already has a ticket, the tool reopens it or says it is open: never a second one. The direction is `code` (the files must change), `contract` or `escalate` (decided higher in the graph). The user may change a direction afterwards (`ticket direction`) or close a ticket as `obsolete` with a reason (`ticket status`), but a discrepancy is never left without a ticket. If the invoker asked for a report only, say so in the report and open nothing.
 
-A gap (something the files do that no clause covers) has no clause to hang a ticket on: send it to `recontract`, which adds the clause with `clause add --ticket`, creating a failing stub and its ticket together. A file no leaf enforces is not a clause ticket either: it is an `off_contract` entry of kind `uncontracted`, and `T-off_contract` keeps it visible.
+A gap (something the files do that no clause covers) has no clause to hang a ticket on: send it to `recontract`, which adds the clause with `clause add --ticket`, creating a failing stub and its ticket together. A file no leaf enforces is not a clause ticket either: it is an `off_contract` entry of type `uncontracted`, which keeps it visible while it is `open`.
 
 Report:
 
@@ -78,4 +78,4 @@ Report:
 4. **Docs**: the documents the lint reported, and the index it regenerated.
 5. A one-line summary from the tool: contracts conforming / total, files covered / total, off-contract entries, docs, clauses passed / failed / judged.
 
-The project is **stable** only if a full check finds every contract conforming, no `FAIL`, no gap, `off_contract.md` empty, every judged clause holding, and `contract-tools summary` shows no `open` or `rerouted` ticket.
+The project is **stable** only if a full check finds every contract conforming, no `FAIL`, no gap, no `off_contract/` entry `open`, every judged clause holding, and `contract-tools summary` shows no `open` or `rerouted` ticket.

@@ -1,7 +1,7 @@
 # Supporting documentation
 
 Reports, research and use cases that support the contracts. They are evidence, not
-obligations: a decision or a requirement lives in a contract, or in `off_contract.md`
+obligations: a decision or a requirement lives in a contract, or in `off_contract/`
 when it is outside the contracts. This folder is less strict than `contracts/`: a
 document may be a draft, a long analysis or a collection of references.
 

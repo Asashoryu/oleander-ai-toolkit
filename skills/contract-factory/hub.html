@@ -160,6 +160,7 @@ body.still * { transition: none !important; animation: none !important; }
       <dt><kbd>Alt</kbd>+<kbd>L</kbd></dt><dd>mostra o nascondi la legenda del grafo</dd>
       <dt><kbd>Alt</kbd>+<kbd>A</kbd></dt><dd>scegli l'avatar degli agenti</dd>
       <dt><kbd>Alt</kbd>+<kbd>V</kbd></dt><dd>mostra o togli l'avatar e la chat (il pulsante AI)</dd>
+      <dt><kbd>Alt</kbd>+<kbd>O</kbd></dt><dd>apri o chiudi il registro fuori contratto</dd>
       <dt><kbd>Alt</kbd>+<kbd>M</kbd></dt><dd>animazioni accese o spente</dd>
       <dt><kbd>Alt</kbd>+<kbd>N</kbd></dt><dd>apri o chiudi le macchine collegate (collegamento tra computer)</dd>
       <dt><kbd>Alt</kbd>+<kbd>K</kbd></dt><dd>apri o chiudi questo elenco di scorciatoie</dd>
@@ -242,7 +243,7 @@ function keys(e) {
   if (e.key === "Escape" && this === window && !$("settings").open && document.body.classList.contains("open")) return panel(false);
   if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code), step = e.code === "KeyD" ? -1 : e.code === "KeyF" ? 1 : 0, toggles = e.code === "KeyW";
-  const quick = { KeyL: () => { $("settings").close(); legend(); }, KeyA: pickAvatar, KeyM: () => setMotion(!$("motion").checked), KeyV: () => { try { frame.contentDocument.getElementById("aibtn").click(); } catch { /* no project shown */ } }, KeyN: () => $("settings").open && lastTab === "macs" ? $("settings").close() : settings("macs"), KeyK: () => $("settings").open && lastTab === "keys" ? $("settings").close() : settings("keys"), KeyS: () => $("settings").open ? $("settings").close() : settings() }[e.code];
+  const quick = { KeyL: () => { $("settings").close(); legend(); }, KeyA: pickAvatar, KeyO: () => { try { frame.contentDocument.getElementById("offbtn").click(); } catch { /* no project shown */ } }, KeyM: () => setMotion(!$("motion").checked), KeyV: () => { try { frame.contentDocument.getElementById("aibtn").click(); } catch { /* no project shown */ } }, KeyN: () => $("settings").open && lastTab === "macs" ? $("settings").close() : settings("macs"), KeyK: () => $("settings").open && lastTab === "keys" ? $("settings").close() : settings("keys"), KeyS: () => $("settings").open ? $("settings").close() : settings() }[e.code];
   if (!digit && !step && !toggles && !quick) return;
   e.preventDefault(); e.stopPropagation();
   if (quick) { if (!e.repeat) quick(); return; }

@@ -28,7 +28,7 @@ Read each one. For code, note:
 - inputs, outputs, error cases, side effects, configuration
 - rules it enforces (validations, limits, formats, invariants)
 
-For documents, note the requirements and decisions they state, and check them against the code they describe. Also read contracts that already enforce the same files, and the supporting documents in `<workspace>/docs/` whose `supports` includes the part. A document is evidence: a decision it states goes into a clause, or into `off_contract.md` if it is outside.
+For documents, note the requirements and decisions they state, and check them against the code they describe. Also read contracts that already enforce the same files, and the supporting documents in `<workspace>/docs/` whose `supports` includes the part. A document is evidence: a decision it states goes into a clause, or into `off_contract/` if it is outside.
 
 Do not summarise early. A source you skimmed is a source you will under-document.
 
@@ -65,7 +65,7 @@ For each clause, create its file in the tests folder (`<contract id>/<clause nam
 
 Run every script once. Report the ones that fail: either the script is wrong (fix it) or the code breaks its own clause (list it as a likely bug).
 
-If the part was recorded in `off_contract.md` (an `uncontracted` entry, or a decision or requirement this contract now covers), remove the entry with `contract-tools outside remove <name>`; the register and `T-off_contract` follow.
+If the part was recorded in `off_contract/` (an `uncontracted` entry, or a decision or requirement this contract now covers), close the entry with `contract-tools outside close <name> --resolution completed --note "<this contract>"`; it stays as history.
 
 Then run `contract-tools lint` (see **Lint** in the README). Do not hand over while it reports a problem other than an orphan. Add the contract to the scope: `contract-tools scope add <id>`.
 

@@ -68,6 +68,7 @@ Clauses, tickets and off-contract entries are named, never numbered.
 | Rule | Example |
 |---|---|
 | At most **3 words**, joined by `_`, only `a-z`, `0-9` and `_` | `session_expires`, `T-timeout_too_long` |
+| *Exception:* a **structural contract** (see **Contract graph**) takes the name of the file or folder it covers, however long | `giudice`, `valutazione_convertitori`, `my_project` for `./` |
 | Written in the language of the project | |
 | Describes what it means, so a reader of another contract understands a reference without opening it | |
 | A **contract ID** is its file name without `.md`, with the same rules: `auth_session`. It is unique in the project. | `contracts/auth_session.md` |
@@ -84,8 +85,8 @@ All contracts sit in `contracts/`, one file each, with no subfolders. How they r
 
 ```mermaid
 flowchart TD
-    sistema[sistema · root] --> auth
-    sistema --> billing
+    my_project[my_project · root] --> auth
+    my_project --> billing
     sicurezza[sicurezza · root] --> auth_session
     auth --> auth_session
     auth_session -.enforces.-> F[src/auth/session.py]
@@ -99,7 +100,12 @@ flowchart TD
 
 - **Both fields on both sides.** If `a` implements `b`, then `b` enforces `a`. The lint rejects an edge written on one side only. A contract always enforces something.
 - **Files and contracts.** A contract may enforce files, folders, contracts, or any mix of them. A leaf enforces only files and folders. Paths contain `/` or `.` (folders end with `/`; write a root file without a dot as `./Makefile`); anything else is a contract ID.
-- **Organisation is free.** One shape is required: the repository has a root contract, `sistema` (or the one named by an optional `Root contract` row of the Configuration). Everything else is a choice made with the user and changed with `restructure`: contracts may follow the folders, the subjects, or both. `contract-tools folders` shows, for the root and each first-level folder, which contracts cover it, how many files are named one by one, how many only as part of a whole folder and how many are left out: it informs the choice, and a large block is where a contract may be too generic to tell whether it covers everything.
+- **Structural and conceptual contracts.** A contract that covers **exactly one file or one folder** (counting `./`) is *structural*; any other (several files or folders, or none) is *conceptual*. Nothing else tells them apart: a structural contract is as much about meaning as a conceptual one, it is only limited in what it covers. The tool computes the kind (`kind` and `path` in the export); nothing is written in the header.
+  - **A structural contract is named after what it covers**: the folder's name, or a file's name without its extension (`giudice` for `giudice.py`, `valutazione_convertitori` for `valutazione_convertitori/`), the extension kept (`a_md`) or the folders above it added (`triage_schema`) when two would share a name. The name may be longer than 3 words. The lint rejects any other name.
+  - **The root contract is structural and covers `./`; it is named after the repository folder** (`ludovica_evaluation_dataset_test`). `./` names it and is not a cover of every file: the files are covered by the contracts below it.
+  - **A structural contract below a structural one covers something inside it.** A folder contract says what must be inside (its clauses are covered by the clauses of the contracts of the files and folders in it): a ticket stays open until they respect it. It may also be the only cover of the small files in it.
+  - A conceptual contract follows a subject (an environment, security, a way of measuring) and gathers what it needs from anywhere. Structural contracts need not exist for everything: `restructure` decides how far the structure follows files and folders.
+- **Organisation is free.** One shape is required: the repository has its root contract, structural and named after the repository folder. Everything else is a choice made with the user and changed with `restructure`: contracts may follow the folders, the subjects, or both. `contract-tools folders` shows, for the root and each first-level folder, which contracts cover it, how many files are named one by one, how many only as part of a whole folder and how many are left out: it informs the choice, and a large block is where a contract may be too generic to tell whether it covers everything.
 - **No cycles.** Several parents are allowed. A requirement shared by many contracts (security, quality) is a contract that all of them implement.
 - **Level of abstraction** is not written anywhere: the lint computes it as the distance from the roots (the longest chain upwards) and shows it in `INDEX.md`.
 - **Navigation.** The lint writes, under the title of every contract, a block with its level, then one line each for the contracts it implements, the contracts or files it enforces and what verifies it, all as links, and it writes `contracts/INDEX.md` with the map, the levels and a table file → leaf contract. Never edit these by hand.
@@ -168,7 +174,7 @@ A contract has **five sections in a fixed order** and a **fixed header** (`name`
 
 ~~~markdown
 ---
-name: Session handling            # at most 3 words
+name: Session handling            # at most 3 words (a structural contract: the name of its file or folder)
 implements: [auth, sicurezza]     # parent contracts; empty only on a root
 enforces:                         # child contracts, files and folders; a leaf has only files and folders
   - src/auth/session.py
@@ -279,7 +285,8 @@ A clause with no verification row, or whose file is missing, is a discrepancy.
 | Check | Fails when |
 |---|---|
 | Header | `name` missing or over 3 words, or not matching the file name (see **Names**); `implements` or `enforces` missing; `implements` empty without `root: yes`, or `root: yes` with parents; `enforces` empty, or naming a path or contract that does not exist |
-| Root | the repository has no root contract, or that contract is not a root |
+| Root | the repository has no root contract named after its folder, or that contract is not a root or does not cover `./` |
+| Structure | a structural contract not named after the file or folder it covers; a structural contract covering something outside the structural contract above it |
 | Graph | an edge written on one side only; a cycle; a contract in a subfolder; a file name that breaks the rules in **Names** |
 | Sections | the five sections are not present in this order (Notes may be absent), or one still holds `_to be written_` |
 | View | it holds anything but explanatory text and `mermaid` diagrams (a table, a tree, a snippet); it has no `mermaid` diagram; a diagram is horizontal (`LR`/`RL`) or has more than 4 nodes side by side (more than 5 participants in a sequence); its text is not longer than the Purpose's |

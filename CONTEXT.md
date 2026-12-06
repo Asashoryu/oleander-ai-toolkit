@@ -43,6 +43,8 @@ A readable document about one part of the system, written in simple language and
 _Avoid_: spec (a spec file is any skill's input; a contract is specifically documentation with obligations).
 **Enforced file**
 A file or folder a leaf contract binds, listed in its `enforces` field so a person or an agent can navigate from the contract to what it governs. Enforced files never point back to their contract.
+**Structural contract / conceptual contract**
+A contract that covers exactly one file or folder (`./` for the repository counts) is structural and is named after what it covers; any other, covering several files or folders or none, is conceptual. Both are about meaning: the word only says how much each covers. The root contract is structural, covers `./` and is named after the repository folder. A folder's contract says what must be inside it, and the contracts of what is inside respect it.
 **Name**
 How clauses and tickets are identified: at most 3 words joined by `_`, in the language of the project, describing what they mean. Never a number. A clause name is unique in its contract, a ticket name in the project.
 **Verification**

@@ -118,6 +118,7 @@
   function cardHTML(c) {
     const vis = c.clauses.filter(k => showAll || linked(c.id + "#" + k.name)), hidden = c.clauses.length - vis.length;
     const kc = c.root ? "root" : c.leaf ? "leaf" : "mid", kl = c.root ? "radice" : c.leaf ? "foglia" : "intermedio";
+    const sk = c.kind === "structural" ? `<span class="kind2 s" title="copre ${esc(c.path)}">strutturale</span>` : `<span class="kind2 c" title="copre più file o cartelle, o nessuno">concettuale</span>`;
     const keys = c.clauses.map(k => c.id + "#" + k.name), nOpen = keys.filter(k => tByKey[k]).length, nBrk = keys.filter(k => broken[k] && !tByKey[k]).length;
     const dots = keys.map(k => `<i class="${tByKey[k] ? "t" : broken[k] ? "b" : ""}"></i>`).join("");
     const rows = vis.map(k => {
@@ -127,8 +128,8 @@
     }).join("");
     const more = c.implements.filter(p => C[p] && p !== main[c.id]);
     const extra = more.length ? `<span class="gmulti" title="implementa anche: ${esc(more.map(p => C[p].name).join(", "))}">+${more.length} padr${more.length === 1 ? "e" : "i"}</span>` : "";
-    return `<div class="gfar" data-c="${esc(c.id)}"><span class="kind ${kc}">${kl}</span><button class="gread" data-read="${esc(c.id)}" title="leggi il contratto">leggi →</button><b>${esc(c.name)}</b><span class="dots">${dots}</span>${extra}</div>
-      <div class="gch" data-c="${esc(c.id)}"><span class="kind ${kc}">${kl}</span>${nOpen ? `<span class="gt">${nOpen} ticket</span>` : nBrk ? `<span class="gt w">⚠ dipende</span>` : ""}<b>${esc(c.name)}</b>
+    return `<div class="gfar" data-c="${esc(c.id)}"><span class="kind ${kc}">${kl}</span>${sk}<button class="gread" data-read="${esc(c.id)}" title="leggi il contratto">leggi →</button><b>${esc(c.name)}</b><span class="dots">${dots}</span>${extra}</div>
+      <div class="gch" data-c="${esc(c.id)}"><span class="kind ${kc}">${kl}</span>${sk}${nOpen ? `<span class="gt">${nOpen} ticket</span>` : nBrk ? `<span class="gt w">⚠ dipende</span>` : ""}<b>${esc(c.name)}</b>
         <span class="gid">${esc(c.id)}</span><button class="gread" data-read="${esc(c.id)}" title="leggi il contratto">leggi →</button></div>
       <div class="grows">${rows}${hidden ? `<div class="gmore">+ ${hidden} clausol${hidden === 1 ? "a" : "e"} senza legami</div>` : ""}</div>`;
   }
@@ -310,7 +311,7 @@
     const ups = c.implements.filter(p => C[p]).map(p => `<button class="gup" data-go="${esc(p)}" title="contratto padre">↑ ${esc(C[p].name)}</button>`).join("");
     panel.innerHTML = `<div class="gph"><div class="gcrumbs">${back && C[back.id] ? `<button class="gup back" data-back title="torna al contratto di prima">← ${esc(C[back.id].name)}</button>` : ""}${ups}</div>
         <span class="kind ${c.root ? "root" : c.leaf ? "leaf" : "mid"}">${c.root ? "radice" : c.leaf ? "foglia" : "intermedio"}</span><b>${esc(c.name)}</b><span class="gid">${esc(id)}</span>
-        <span class="gact"><button class="gread" data-tograph title="chiudi e inquadra il contratto nel grafo">grafo ◎</button><button class="gread" data-read="${esc(id)}">scatole →</button></span>
+        <span class="gact"><button class="gread" data-tograph title="chiudi e inquadra il contratto nel grafo">grafo ◎</button><button class="gread" data-read="${esc(id)}">albero →</button></span>
         <button class="gx" data-close title="chiudi (Esc)" aria-label="chiudi">×</button></div>
       <div class="gpb"><nav class="gtoc" aria-label="sezioni del contratto"></nav><div class="gpc" tabindex="-1">${window.__cf.body(id)}</div></div>`;
     const content = page();

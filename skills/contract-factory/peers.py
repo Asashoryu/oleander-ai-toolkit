@@ -7,6 +7,7 @@ Passwords are never stored. A computer is only ever one of the owner's own machi
 and the address a caller is answered at, are checked against `tailscale status`, so a password is sent nowhere else.
 """
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -133,14 +134,17 @@ def call(url, path, key=None, body=None, timeout=TIMEOUT, extra=None):
             code, message = "http", f"errore {e.code}"
             answer = {}
         raise Refused(e.code, code, message, {k: v for k, v in answer.items() if k in ("wait", "screen")}) from None
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         reason = getattr(e, "reason", e)
         raise Unreachable(str(reason)[:200]) from None
 
 
 def read_json(response, limit):
     with response:
-        raw = response.read(limit + 1)
+        try:
+            raw = response.read(limit + 1)
+        except http.client.HTTPException:
+            raise ValueError("risposta interrotta") from None
     if len(raw) > limit:
         raise ValueError("risposta troppo grande")
     found = json.loads(raw)

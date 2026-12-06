@@ -4,6 +4,7 @@ Nothing the other computer sends is run here. The page is built by this computer
 policy that runs only those; from the other one come the data of the contracts, its events and its answers, each
 passed on with a content type fixed here. So whoever we can enter cannot enter us through what it shows.
 """
+import http.client
 import re
 
 import access
@@ -59,7 +60,7 @@ class Remote:
             return h.answer(502, {"error": "offline", "message": f"macchina non raggiungibile: {why}"})
         except access.Refused as e:
             return h.answer(502 if e.status == 401 else e.status, e.body)  # their 401 is not our login
-        except (ValueError, KeyError, TypeError, OSError):
+        except (ValueError, KeyError, TypeError, OSError, http.client.HTTPException):
             return h.answer(502, {"error": "answer", "message": "risposta non valida dall'altra macchina"})
         h.answer(404, {"error": "route", "message": "richiesta sconosciuta"})
 
@@ -81,8 +82,10 @@ class Remote:
                         return
                     h.wfile.write(block)
                     h.wfile.flush()
-            except (OSError, ValueError):
+            except (OSError, ValueError, http.client.HTTPException):  # cut mid-way: the other factory closed, or the network
                 return
+            finally:
+                h.close_connection = True  # the end of the connection is how the page learns the stream ended
 
     def linked(self, key):
         """Whether we are still linked with this key: a stream ends when its link does."""

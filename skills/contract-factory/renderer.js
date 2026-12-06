@@ -1,5 +1,5 @@
-// contract-factory renderer: contracts as nested boxes (chinese boxes), read in full, from `contract-tools export`.
-// Sections: index, markdown, box, body, reveal, search, init.
+// contract-factory renderer: the contracts as a file tree; the one picked opens as a box, read in full, with its children
+// nested inside (chinese boxes), from `contract-tools export`. Sections: index, markdown, box, body, tree, reveal, search, init.
 (function () {
   let D;
   const $ = (s, el = document) => el.querySelector(s);
@@ -20,6 +20,10 @@
   const desc = id => { const s = new Set(), q = [id]; while (q.length) C[q.pop()].children.forEach(x => { if (!s.has(x)) { s.add(x); q.push(x); } }); return s; };
   const openIn = id => [...desc(id), id].reduce((n, x) => n + (tByC[x] || []).filter(isOpen).length, 0);
   const kind = c => c.root ? ["root", "radice"] : c.leaf ? ["leaf", "foglia"] : ["mid", "intermedio"];
+  // structural: covers exactly one file or folder (and is named after it); conceptual: anything else
+  const isDir = c => !!c.path && c.path.endsWith("/");
+  const shape = c => c.kind !== "structural" ? ["c", "concettuale", "cpt"] : isDir(c) ? ["s", "strutturale", "dir"] : ["s", "strutturale", "doc"];
+  const shapePill = c => { const [cls, word] = shape(c); return `<span class="kind2 ${cls}" title="${cls === "s" ? "copre " + esc(c.path) : "copre più file o cartelle, o nessuno"}">${word}</span>`; };
 
   // ------------------------------------------------------------------ markdown
   const contractOf = href => { const m = /([a-z0-9_]+)\.md(?:#|$)/.exec(href || ""); return m && C[m[1]] ? m[1] : null; };
@@ -59,13 +63,13 @@
     const c = C[id], [kc, kl] = kind(c), open = openIn(id);
     const others = c.implements.filter(p => p !== viaParent);
     return `<div class="box" data-id="${esc(id)}" data-path="${esc(path)}">
-      <div class="bh"><span class="tw">›</span><span class="kind ${kc}">${kl}</span><span class="nm">${esc(c.name)}</span><span class="id">${esc(id)}</span>
+      <div class="bh"><span class="tw">›</span><span class="kind ${kc}">${kl}</span>${shapePill(c)}<span class="nm">${esc(c.name)}</span><span class="id">${esc(id)}</span>
         <span class="meta">${c.children.length ? `<span class="pill">${c.children.length} figli</span>` : ""}<span class="pill">${c.clauses.length} clausole</span>
         ${viaParent && others.length ? `<span class="pill also" title="implementa anche ${esc(others.join(", "))}">+${others.length} padri</span>` : ""}
         ${open ? `<span class="pill bad">${open} ticket aperti</span>` : ""}<span class="pill gr" data-graph="${esc(id)}" title="mostra nel grafo">grafo ◎</span></span>
         <span class="pp">${esc(plain(c.purpose))}</span></div></div>`;
   }
-  const plain = s => String(s || "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*_]/g, "").replace(/\s+/g, " ").trim();
+  const plain = s => String(s || "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*]/g, "").replace(/\s+/g, " ").trim();
   // plain text, but its links stay links (the closed box shows it without: a click there opens the box)
   const linked = s => String(s || "").split(/(\[[^\]]*\]\([^)\s]*\))/).map((part, i) => {
     const m = i % 2 && /^\[([^\]]*)\]\(([^)]*)\)$/.exec(part);
@@ -77,10 +81,12 @@
   function bodyHTML(id, path) {
     const c = C[id];
     let h = `<div class="bb" data-body="${esc(id)}"><p class="purpose">${linked(c.purpose)}</p>`;
-    if (c.implements.length) h += `<p class="links">implementa ${c.implements.map(p => chip("up", p, p, C[p] ? C[p].name : "")).join("")}</p>`;
-    if (c.folder != null) { const dir = c.folder ? c.folder + "/" : "./";
-      h += `<h3>${c.folder ? "Cartella coperta" : "Repository coperto"}</h3><div class="files">${window.CF_LIVE ? `<button class="file" data-file="./${esc(c.folder)}" title="apri l'anteprima">${esc(dir)}</button>` : `<span>${esc(dir)}</span>`}</div>`; }
-    if (c.files.length) h += `<h3>File che governa</h3><div class="files">${c.files.map(f => window.CF_LIVE ? `<button class="file" data-file="${esc(f.startsWith(".") || f.startsWith("/") ? f : "./" + f)}" title="apri l'anteprima">${esc(f)}</button>` : `<span>${esc(f)}</span>`).join("")}</div>`;
+    if (c.implements.length) h += `<p class="links">implementa ${c.implements.map(p => chip("up", p, p, C[p] ? C[p].name : "")
+      + (c.implements.length > 1 && C[p] ? `<span class="vf">${esc(homePath(p).join(" / "))}</span>` : "")).join("")}</p>`;
+    if (c.kind === "structural") {  // what it covers is its name: shown on its own, to open in the preview
+      const root = c.path === "./", what = root ? "Repository coperto" : isDir(c) ? "Cartella coperta" : "File coperto";
+      h += `<h3>${what}</h3><div class="files">${window.CF_LIVE ? `<button class="file" data-file="${esc(c.path)}" title="apri l'anteprima">${esc(c.path)}</button>` : `<span>${esc(c.path)}</span>`}</div>`;
+    } else if (c.files.length) h += `<h3>File che governa</h3><div class="files">${c.files.map(f => window.CF_LIVE ? `<button class="file" data-file="${esc(f.startsWith(".") || f.startsWith("/") ? f : "./" + f)}" title="apri l'anteprima">${esc(f)}</button>` : `<span>${esc(f)}</span>`).join("")}</div>`;
     h += `<h3>Come funziona</h3><div class="md">${md(c.view)}</div>`;
     h += `<h3>Clausole · ${c.clauses.length}</h3><div class="clauses">${c.clauses.map(k => clauseHTML(k)).join("")}</div>`;
     if (c.notes) h += `<h3>Note</h3><div class="md notes">${md(c.notes)}</div>`;
@@ -119,6 +125,107 @@
   }
   const rendered = () => document.dispatchEvent(new CustomEvent("cf:rendered"));
 
+  // ------------------------------------------------------------------ tree: the contracts as files and folders
+  // The graph is a DAG: each contract has one home, the parent under which it unfolds; under its other parents it is a
+  // shortcut that leads home. The home is a structural parent whose folder holds its files (the deepest one), else a structural parent, else a parent below
+  // the root contract rather than a transverse one, else the first it implements.
+  let home = {}, sel = "", reading = false;
+  const unfolded = new Set(), folded = new Set();  // by the reader; the top level starts unfolded
+  const narrow = matchMedia("(max-width: 860px)"), files = $("#files"), tree = $("#tree");
+  function tops() {  // a root that owns its children (they have no other parent) comes first; a cross-cutting one last
+    const own = id => C[id].children.filter(x => C[x].implements.length === 1).length;
+    return D.contracts.filter(c => !c.implements.some(p => C[p])).map(c => c.id).sort((a, b) => own(b) - own(a) || a.localeCompare(b));
+  }
+  const dirOf = f => f.replace(/^\.\//, "").replace(/[^/]*$/, "").replace(/\/$/, "");
+  function commonDir(paths) {
+    const split = paths.map(f => dirOf(f).split("/").filter(Boolean));
+    if (!split.length) return "";
+    let n = 0; while (split[0][n] !== undefined && split.every(s => s[n] === split[0][n])) n++;
+    return split[0].slice(0, n).join("/");
+  }
+  function findHomes() {
+    const root = D.contracts.find(c => c.root), main = root ? new Set([root.id, ...desc(root.id)]) : new Set();
+    const under = id => C[id].files.length ? C[id].files : [...desc(id)].flatMap(x => C[x].files);
+    home = {};
+    D.contracts.forEach(c => {
+      const mine = under(c.id).map(f => f.replace(/^\.\//, ""));
+      const score = p => { const dir = (C[p].path ? C[p].path.replace(/^\.\//, "") : commonDir(C[p].files)).replace(/\/$/, "");
+        return dir && mine.length && mine.every(f => f.startsWith(dir + "/")) ? dir.split("/").length : 0; };
+      const parents = c.implements.filter(p => C[p]);
+      if (parents.length) home[c.id] = parents.slice().sort((a, b) => score(b) - score(a) || (C[b].kind === "structural") - (C[a].kind === "structural") || main.has(b) - main.has(a))[0];
+    });
+  }
+  function homePath(id) { const out = []; for (let x = id; x && !out.includes(x); x = home[x]) out.unshift(x); return out; }
+  const isUnfolded = id => unfolded.has(id) || (!home[id] && !folded.has(id));
+  function nodeHTML(id, under) {
+    const c = C[id], [kc, kl] = kind(c), link = under && home[id] !== under, dir = c.children.length > 0;
+    const open = !link && dir && isUnfolded(id), n = link ? 0 : openIn(id), many = c.implements.length;
+    const row = `<div class="tr${!link && sel === id ? " on" : ""}${link ? " link" : ""}"${link ? "" : ` data-id="${esc(id)}"`}>
+      ${dir && !link ? `<button class="ta" data-fold="${esc(id)}" aria-expanded="${open}" aria-label="apri o chiudi ${esc(id)}">›</button>` : `<span class="ta"></span>`}
+      <button class="tl" data-sel="${esc(id)}" title="${esc(c.name + " · " + (link ? "scorciatoia: sta sotto " + homePath(id).slice(0, -1).join(" / ") : kl))}">
+        <i class="ico ${link ? "sh" : shape(c)[2]} ${kc}">${link ? "↗" : ""}</i><span class="tx">${esc(id)}</span>
+        ${many > 1 && !link ? `<span class="tm" title="implementa ${esc(c.implements.join(", "))}">⑂${many}</span>` : ""}
+        ${n ? `<b class="tn" title="ticket aperti">${n}</b>` : ""}</button></div>`;
+    if (!open) return `<li>${row}</li>`;
+    const rank = x => C[x].kind !== "structural" ? 2 : isDir(C[x]) ? 0 : 1;  // folders, files, then the concepts
+    const kids = c.children.slice().sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+    return `<li>${row}<ul>${kids.map(k => nodeHTML(k, id)).join("")}</ul></li>`;
+  }
+  function drawFiles() {
+    const x = files.scrollTop;
+    files.innerHTML = `<ul>${tops().map(id => nodeHTML(id, null)).join("")}</ul>
+      <p class="tkey"><i class="ico dir"></i>cartella <i class="ico doc"></i>file <i class="ico cpt"></i>concetto <span>↗ scorciatoia</span></p>`;
+    files.scrollTop = x; rendered();
+  }
+  const openPaths = () => [...tree.querySelectorAll(".box.open")].map(b => b.dataset.path).sort((a, b) => a.split("/").length - b.split("/").length);
+  const kept = {};  // the boxes left open inside each contract read
+  function drawBox(again) {  // the picked contract; on a narrow screen only while reading, as a diagram drawn unseen has no size
+    const was = tree.firstElementChild ? tree.firstElementChild.dataset.id : "";
+    if (was) kept[was] = openPaths();
+    if (again) kept[sel] = again;
+    const open = kept[sel] || [sel];
+    tree.innerHTML = "";
+    if (!sel || $("#browse").hidden || (narrow.matches && !reading)) return;  // a diagram drawn unseen has no size
+    tree.innerHTML = `<button class="btn" id="tback">‹ albero</button>` + boxHTML(sel, sel, null);
+    const box = tree.querySelector(":scope > .box");
+    toggle(box, !(was === sel && !open.includes(sel)));
+    open.forEach(p => { const b = tree.querySelector(`.box[data-path="${CSS.escape(p)}"]`); if (b) toggle(b, true); });
+  }
+  const mainBox = () => tree.querySelector(":scope > .box");
+  const state = () => ({ ...history.state, cf: { sel, reading, y: scrollY } });
+  const toY = y => scrollTo({ top: y, behavior: "instant" });
+  function select(id, read = true) {  // each contract read is a step the browser's (or the phone's) back undoes
+    if (id === sel && reading === read && mainBox()) return mainBox();
+    history.replaceState(state(), "");
+    if (kept[sel] === undefined && mainBox()) kept[sel] = openPaths();
+    sel = id; reading = read;
+    homePath(id).slice(0, -1).forEach(p => { unfolded.add(p); folded.delete(p); });
+    document.body.classList.toggle("reading", reading);
+    history.pushState({ cf: { sel, reading, y: 0 } }, "");
+    drawFiles(); drawBox();
+    const top = $("#browse").offsetTop - $("#head").offsetHeight;
+    if (narrow.matches) toY(0); else if (scrollY > top) toY(Math.max(0, top));
+    const row = files.querySelector(".tr.on"); if (row) row.scrollIntoView({ block: "nearest" });
+    return mainBox();
+  }
+  addEventListener("popstate", e => {
+    const s = e.state && e.state.cf; if (!s || !C[s.sel]) return;
+    sel = s.sel; reading = s.reading; document.body.classList.toggle("reading", reading);
+    drawFiles(); drawBox(); toY(s.y || 0);
+  });
+  files.addEventListener("click", e => {
+    const fold = e.target.closest("[data-fold]");
+    if (fold) { const id = fold.dataset.fold, open = !isUnfolded(id); unfolded[open ? "add" : "delete"](id); folded[open ? "delete" : "add"](id); return drawFiles(); }
+    const pick = e.target.closest("[data-sel]"); if (pick) select(pick.dataset.sel);
+  });
+  tree.addEventListener("click", e => {
+    if (!e.target.closest("#tback")) return;
+    if (history.state && history.state.cf && history.length > 1) return history.back();
+    reading = false; document.body.classList.remove("reading"); drawFiles();
+  });
+  narrow.addEventListener("change", () => drawBox(openPaths()));
+  new ResizeObserver(() => document.documentElement.style.setProperty("--headh", $("#head").offsetHeight + "px")).observe($("#head"));
+
   // ------------------------------------------------------------------ reveal
   function pathDown(from, to) {  // shortest chain of children from -> to, without `from`
     const prev = { [from]: null }, q = [from];
@@ -134,23 +241,20 @@
     }
     return box;
   }
-  function flash(el) { el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); el.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  function flash(el) { el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); el.scrollIntoView({ behavior: "smooth", block: el.classList.contains("box") ? "start" : "center" }); }
   function go(target, fromEl) {
     const [cid, clause] = target.split("#");
     if (!C[cid]) return;
     let box = null;
-    // 1. an enclosing box already shows it (going up), 2. it is below the box we clicked in, 3. from its top-level root
+    // 1. an enclosing box already shows it (going up), 2. it is below the box we clicked in, 3. it is picked in the tree
     for (let b = fromEl && fromEl.closest(".box"); b; b = b.parentElement.closest(".box")) if (b.dataset.id === cid) { box = b; break; }
     if (!box && fromEl) {
       for (let b = fromEl.closest(".box"); b && !box; b = b.parentElement.closest(".box")) {
         const ch = pathDown(b.dataset.id, cid); if (ch) box = openChain(b, ch);
       }
     }
-    if (!box) {
-      const top = [...document.querySelectorAll("#tree > .box")].find(b => b.dataset.id === cid || pathDown(b.dataset.id, cid));
-      if (!top) return;
-      box = top.dataset.id === cid ? top : openChain(top, pathDown(top.dataset.id, cid));
-    }
+    if (!box) box = select(cid);
+    if (!box) return;
     toggle(box, true);
     const row = clause && box.querySelector(`:scope > .bb .cl[data-k="${CSS.escape(target)}"]`);
     flash(row || box);
@@ -225,17 +329,22 @@
   });
   hits.addEventListener("click", e => { const d = e.target.closest("[data-i]"); if (d) { hits.style.display = "none"; jump(res[+d.dataset.i].go); } });
   q.addEventListener("keydown", e => { if (e.key === "Enter" && res[0]) { hits.style.display = "none"; jump(res[0].go); } if (e.key === "Escape") hits.style.display = "none"; });
-  $("#collapse").onclick = () => document.querySelectorAll(".box.open").forEach(b => toggle(b, false));
+  $("#collapse").onclick = () => {  // the tree back to its top level, the boxes inside the one read closed
+    unfolded.clear(); folded.clear(); drawFiles();
+    tree.querySelectorAll(".box .box.open").forEach(b => toggle(b, false));
+  };
 
   // ------------------------------------------------------------------ views: boxes and graph
-  let mode = "boxes";
+  let mode = "boxes", seen = false;
   function show(m, target) {
     mode = m;
     document.body.dataset.mode = m;
-    $("#tree").hidden = $("#stats").hidden = m !== "boxes"; $("#gwrap").hidden = m !== "graph";
+    $("#browse").hidden = $("#stats").hidden = m !== "boxes"; $("#gwrap").hidden = m !== "graph";
     document.querySelectorAll("[data-mode]").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
-    if (m === "graph") { window.__graph.show(); if (target) window.__graph.focus(target); }
-    else if (target) go(target);
+    if (m === "graph") {
+      if (!seen) tree.innerHTML = "";  // the page opens on the graph: the box is drawn when it is first looked at
+      window.__graph.show(); if (target) window.__graph.focus(target);
+    } else { seen = true; if (!mainBox()) drawBox(); if (target) go(target); }
   }
   const jump = target => mode === "graph" ? window.__graph.focus(target) : go(target);
   document.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => show(b.dataset.mode));
@@ -244,17 +353,14 @@
 
   // ------------------------------------------------------------------ draw (again after live data, keeping open boxes and scroll)
   function drawTree() {
-    const openPaths = [...document.querySelectorAll(".box.open")].map(b => b.dataset.path).sort((a, b) => a.split("/").length - b.split("/").length);
-    const y = window.scrollY;
-    // a root that owns its children (they have no other parent) comes first; a cross-cutting one (security, simplicity) last
-    const own = id => C[id].children.filter(x => C[x].implements.length === 1).length;
-    const tops = D.contracts.filter(c => !c.implements.some(p => C[p])).map(c => c.id).sort((a, b) => own(b) - own(a) || a.localeCompare(b));
-    $("#tree").innerHTML = tops.map(id => boxHTML(id, id, null)).join("");
-    openPaths.forEach(p => { const b = document.querySelector(`.box[data-path="${CSS.escape(p)}"]`); if (b) toggle(b, true); });
+    const open = openPaths(), y = window.scrollY, shown = mainBox() && mainBox().dataset.id === sel;
+    findHomes();
+    if (!C[sel]) { sel = tops()[0] || ""; reading = false; document.body.classList.remove("reading"); }
+    drawFiles(); drawBox(shown ? open : undefined);
     window.scrollTo(0, y);
     const nO = D.tickets.filter(isOpen).length, nL = D.contracts.reduce((n, c) => n + c.clauses.reduce((m, k) => m + k.covered_by.length, 0), 0);
     const stat = (v, l, w) => `<div class="stat${w ? " warn" : ""}"><b>${v}</b><span>${l}</span></div>`;
-    $("#stats").innerHTML = stat(D.contracts.length, "contratti") + stat(Object.keys(K).length, "clausole") + stat(nL, "legami covered-by")
+    $("#stats").innerHTML = stat(D.contracts.length, "contratti") + stat(Object.keys(K).length, "clausole") + stat(D.contracts.filter(c => c.kind === "structural").length + " / " + D.contracts.filter(c => c.kind !== "structural").length, "strutturali / concettuali") + stat(nL, "legami covered-by")
       + stat(nO, "ticket aperti", nO) + stat(D.lint_problems, "problemi di lint", D.lint_problems) + stat(D.generated.replace("T", " "), "generato");
     $("#title").textContent = D.project;
     document.title = D.project + " · contratti";

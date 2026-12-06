@@ -54,10 +54,10 @@
     const agentC = agentK.split("#")[0];
     const set = (sel, cls, on) => document.querySelectorAll(sel).forEach(el => el.classList.toggle(cls, !!on(el)));
     const fresh = key => recent[key] && now - recent[key] < RECENT;
-    set(".box, .gcard", "agent", el => !!prev.flow && el.dataset.id === agentC);
+    set(".box, .gcard, .tr", "agent", el => !!prev.flow && el.dataset.id === agentC);
     set(".cl, .gcl", "agent", el => !!prev.flow && el.dataset.k === agentK);
     set(".tkt", "agent", el => !!prev.flow && el.dataset.t === f.ticket);
-    set(".box, .gcard", "changed", el => fresh("c:" + el.dataset.id));
+    set(".box, .gcard, .tr", "changed", el => fresh("c:" + el.dataset.id));
     set(".cl, .gcl", "changed", el => fresh("k:" + el.dataset.k));
     set(".tkt", "changed", el => fresh("t:" + el.dataset.t));
     document.querySelectorAll(".agent-tag").forEach(n => n.remove());

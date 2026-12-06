@@ -35,7 +35,7 @@ Read the graph and `contracts/INDEX.md`, the files of the repository (to see whe
 
 Say where the structure does not serve the purpose, naming the contracts and files. If it already does, say so and change nothing.
 
-Otherwise offer **two or three different structures** of the real project (for example following the folders, following the subjects, or folders at the top and subjects below). For each, draw the tree in `mermaid` and say what moves, what it makes clearer and what it costs, including what `recontract` would have to write. Recommend one. No shape is imposed: the repository has its root contract and no file is left uncovered; the rest is the user's choice.
+Otherwise offer **two or three different structures** of the real project (for example following the folders, following the subjects, or folders at the top and subjects below). For each, draw the tree in `mermaid` and say what moves, what it makes clearer and what it costs, including what `recontract` would have to write. Recommend one. No shape is imposed: the repository has its root contract (structural, named after the repository folder) and no file is left uncovered; the rest is the user's choice. A contract that covers one file or folder is *structural* and takes its name; any other is *conceptual*. Offer structural contracts only as far as they help (a folder says what must be inside, its contracts are the ones that respect it) and keep the subjects that cross files as conceptual contracts. When a contract covers one file or folder, name it after it (`contract rename`); when it covers a folder's files one by one, say whether it should be the folder's contract.
 
 ## 4. Agree
 

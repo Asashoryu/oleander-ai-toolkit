@@ -279,12 +279,13 @@ function arrive(f) {
   if (active === old || active === document.body) f.contentWindow.focus();
   mark(); setTimeout(warm, 600);
 }
+let last = "";  // the project shown before the page lost the factory
 function open(id, step) {
   if (id && id !== shown && !openable().some(p => p.id === id)) return;
   if (id !== shown) {
     const place = x => projects.findIndex(p => p.id === x), down = step ? step > 0 : place(id) > place(shown);
     const left = next;
-    shown = id; next = null; document.body.classList.remove("busy");
+    shown = id; last = id || last; next = null; document.body.classList.remove("busy");
     if (left && left !== warming && left.ready) rest(left);
     if (!id) { if (frame) { frame.classList.remove("here"); live(frame, "sleep"); } frame = null; }
     else if (!frame || frame.dataset.id !== id) {
@@ -358,6 +359,7 @@ function gather(s) {
 let avatar = null;
 function drawAvatar(s) {
   const pick = $("avatar");
+  if (!s.characters) { $("saved").textContent = "Riavvia la contract factory: è partita prima dell'ultimo aggiornamento."; return; }
   if (pick.options.length !== s.characters.length || s.characters.some((n, i) => pick.options[i].value !== n)) pick.replaceChildren(...s.characters.map(n => new Option(n, n)));
   if (document.activeElement !== pick || s.character !== avatar) pick.value = s.character;
   if (avatar !== null && s.character !== avatar) {
@@ -465,11 +467,11 @@ async function poll() {
     }
     for (const id of [...kept.keys()]) if (id !== shown && !openable().some(p => p.id === id)) forget(id);
     const asked = decodeURIComponent(location.hash.slice(1)), can = openable();
-    if (!shown) {
-      const first = can.some(p => p.id === asked) ? asked : can.length === 1 ? can[0].id : "";
+    if (!shown) {  // never an empty page while a project can be opened: the one asked, the one left, else the first listed
+      const first = [asked, last, can[0] && can[0].id].find(id => id && can.some(p => p.id === id));
       if (first) open(first); else if (!drawn && projects.length) panel(true);
     }
-    empty.textContent = projects.length ? "Scegli un progetto dal pannello." : "Nessun progetto registrato: aggiungine uno con add-path.";
+    empty.textContent = projects.length ? "Nessun progetto si può aprire ora: il pannello dice perché." : "Nessun progetto registrato: aggiungine uno con add-path.";
     draw(); mark(); warm();
   } catch { if (turn !== asking) return; open(""); [...kept.keys()].forEach(forget); empty.textContent = "La contract factory non risponde: si è chiusa, o la rete manca."; }
   timer = setTimeout(poll, 3000);

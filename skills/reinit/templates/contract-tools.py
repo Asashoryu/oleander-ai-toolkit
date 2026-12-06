@@ -43,12 +43,13 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-VERSION = 29  # raise it whenever this tool or the README format changes
+VERSION = 30  # raise it whenever this tool or the README format changes
 TYPES = {"unit", "interface", "integration", "end-to-end", "script", "ai-check", "covered-by"}
 SCRIPT_TYPES_NOT = {"ai-check", "covered-by"}
 SECTIONS = ["Purpose", "View", "Clauses", "Verification", "Notes"]
-NAME = re.compile(r"^[a-z0-9]+(_[a-z0-9]+){0,2}$")
-ROOT_ID = "sistema"  # the contract of the repository root, unless the Configuration names another
+NAME = re.compile(r"^[a-z0-9]+(_[a-z0-9]+){0,2}$")  # clause, document and conceptual-contract names: 1-3 words
+CID = re.compile(r"^[a-z0-9]+(_[a-z0-9]+)*$")  # a structural contract takes the name of what it covers, however long
+ROOT_ID = "system"  # the root contract takes the name of the repository folder; this only when that gives nothing
 NOT_FOLDERS = {"__pycache__", "node_modules"}
 OFF_FILE = "off_contract.md"
 OFF_TICKET = "T-off_contract"
@@ -322,9 +323,8 @@ class Ctx:
         return shlex.split(v) if v and "{{" not in v else None
 
     def root_id(self):
-        """The contract every repository has: `sistema`, or the one the Configuration names."""
-        named = self.config.get("Root contract", "").strip().strip("`")
-        return named if NAME.match(named) else ROOT_ID
+        """The contract every repository has: it covers `./` and is named after the repository folder."""
+        return name_id(self.root.name) or ROOT_ID
 
     def folders(self):
         """{folder: contract ID} for the repository root ("") and the first-level folders: the contract that would take the folder's name. Nothing requires one; the root's is the root contract."""
@@ -337,10 +337,6 @@ class Ctx:
                     if not folder.startswith(".") and folder not in NOT_FOLDERS:
                         self._folders[folder] = name_id(folder)
         return self._folders
-
-    def folder_of(self, cid):
-        """The folder a contract is named after ("" is the repository root), or None."""
-        return next((d for d, c in self.folders().items() if c == cid), None)
 
     def cpath(self, cid):
         return self.base / f"{cid}.md"
@@ -428,10 +424,12 @@ def lint_contract(ctx, path, cid, ids, errors):
         err("no front matter")
         return None
     fm["_text"] = text
-    if not NAME.match(cid):
-        err("file name must be 1-3 words of a-z, 0-9, joined by `_`")
+    raw = fm.get("enforces") if isinstance(fm.get("enforces"), list) else []
+    structural = len([e for e in raw if is_path(e)]) == 1  # what it covers is one file or folder: named after it, however long
+    if not (CID if structural else NAME).match(cid):
+        err("file name must be " + ("words of a-z, 0-9, joined by `_`" if structural else "1-3 words of a-z, 0-9, joined by `_` (a contract that covers one file or folder may have more: it takes its name)"))
     name = fm.get("name", "")
-    if not isinstance(name, str) or not name or len(name.split()) > 3:
+    if not isinstance(name, str) or not name or (len(name.split()) > 3 and not structural):
         err("`name` is missing or longer than 3 words")
     elif name_id(name) != cid:
         err(f"`name` «{name}» does not match the file name: the file of this name is `{name_id(name)}.md`. "
@@ -460,7 +458,11 @@ def lint_contract(ctx, path, cid, ids, errors):
         if c not in ids:
             err(f"enforces an unknown contract: {c}")
     fm["_leaf"] = bool(paths) and not subs
-    fm["_folder"] = ctx.folder_of(cid)
+    fm["_path"] = own_path(fm)
+    if fm["_path"] is not None and cid not in structural_ids(ctx, fm["_path"]):
+        good = structural_ids(ctx, fm["_path"])
+        err(f"it covers only `{fm['_path']}`, so it is structural and takes its name: `{good[0]}`"
+            + (f" (or {', '.join('`' + g + '`' for g in good[1:3])} when that is taken)" if len(good) > 1 else ""))
     mixed = bool(paths) and bool(subs)
 
     secs = sections(body)
@@ -682,9 +684,34 @@ def paths_of(fm):
     return [e for e in fm.get("enforces") or [] if is_path(e)]
 
 
+def bare(p):
+    """A path without `./` and the closing `/`; the repository root is ''."""
+    p = (p[2:] if p.startswith("./") else p).rstrip("/")
+    return "" if p == "." else p
+
+
+def own_path(fm):
+    """The one file or folder a contract covers, or None. Such a contract is *structural*; any other is *conceptual*."""
+    found = paths_of(fm)
+    return found[0] if len(found) == 1 else None
+
+
+def structural_ids(ctx, path):
+    """The IDs a structural contract may have: the name of what it covers (the stem of a file, the folder's name; the
+    repository's name for `./`), longer by the folders above it when two would share a name, or with the extension kept."""
+    p = bare(path)
+    if not p:
+        return [name_id(ctx.root.name) or ROOT_ID]
+    parts, last = p.split("/"), p.split("/")[-1]
+    folder = path.endswith("/") or (ctx.root / p).is_dir()
+    stems = [last] if folder else [last.rsplit(".", 1)[0] if "." in last[1:] else last, last]
+    ids = [name_id("_".join(parts[-k:-1] + [s])) for k in range(1, len(parts) + 1) for s in stems]
+    return list(dict.fromkeys(i for i in ids if i))
+
+
 def governed_paths(fms):
-    """The files and folders any contract enforces."""
-    return [e for fm in fms.values() for e in paths_of(fm)]
+    """The files and folders any contract enforces. The root contract's `./` names it; it is not a cover of every file."""
+    return [e for fm in fms.values() for e in paths_of(fm) if bare(e)]
 
 
 def domain_files(ctx):
@@ -700,8 +727,16 @@ def lint_root(ctx, fms, errors):
     if cid in fms:
         if fms[cid].get("root") != "yes":
             errors.append(f"{cid}: the contract of the repository must be a root (`root set {cid}`)")
+        if own_path(fms[cid]) is None or bare(own_path(fms[cid])):
+            errors.append(f"{cid}: the root contract covers `./` and nothing else of the repository's files (the rest is covered by the contracts below it)")
     elif not ctx.cpath(cid).exists():
-        errors.append(f"ROOT: no contract `{cid}`; every repository has its root contract")
+        errors.append(f"ROOT: no contract `{cid}`; the root contract is named after the repository folder")
+    for c, fm in fms.items():  # a structural contract below a structural one covers something inside it
+        mine = own_path(fm)
+        for p in fm.get("implements") or []:
+            above = own_path(fms[p]) if p in fms else None
+            if mine is not None and above is not None and not under(bare(mine), above):
+                errors.append(f"{c}: covers `{mine}`, which is not inside `{above}` covered by {p} above it")
 
 
 def coverage(ctx, fms, entries):
@@ -1923,7 +1958,8 @@ def retarget(ctx, t, old, new):
     """Rewrite the references to a renamed contract: id#clause, test paths, links to its file."""
     trel = rel(ctx.tests, ctx.root)
     t = re.sub(rf"(?<![\w/-]){re.escape(old)}#", f"{new}#", t)
-    t = t.replace(f"`{old}/", f"`{new}/").replace(f"{trel}/{old}/", f"{trel}/{new}/")
+    tail = trel.rsplit("/", 1)[-1]  # the tests folder as links write it too: `../tests/old/x.py`, from a ticket
+    t = t.replace(f"`{old}/", f"`{new}/").replace(f"{trel}/{old}/", f"{trel}/{new}/").replace(f"{tail}/{old}/", f"{tail}/{new}/")
     return t.replace(f"]({old}.md", f"]({new}.md").replace(f"contracts/{old}.md", f"contracts/{new}.md")
 
 
@@ -1960,8 +1996,8 @@ def set_enforced_on(text, updates):
 
 def cmd_contract(ctx, a):
     if a.kcmd == "new":
-        if not NAME.match(a.id):
-            sys.exit("contract ID must be 1-3 words of a-z, 0-9, joined by _")
+        if not CID.match(a.id):
+            sys.exit("contract ID must be words of a-z, 0-9, joined by _ (a conceptual contract: 1-3 words; a structural one is named after the file or folder it covers)")
         if name_id(a.name) != a.id:
             sys.exit(f"the name «{a.name}» gives the ID `{name_id(a.name)}`, not `{a.id}`: the file name and the name must match")
         if ctx.cpath(a.id).exists():
@@ -1998,8 +2034,8 @@ def cmd_contract(ctx, a):
         f.write_text(text, encoding="utf-8")
     else:
         old, new = a.old, a.new
-        if not NAME.match(new) or (new != old and ctx.cpath(new).exists()):
-            sys.exit("the new ID must be 1-3 words of a-z, 0-9, joined by _, and unused")
+        if not CID.match(new) or (new != old and ctx.cpath(new).exists()):
+            sys.exit("the new ID must be words of a-z, 0-9, joined by _ (a conceptual contract: 1-3 words), and unused")
         _, otext, ofm = read_fm(ctx, old)
         name = a.name or (ofm.get("name") if name_id(ofm.get("name") or "") == new else id_name(new))
         if name_id(name) != new:
@@ -2616,7 +2652,7 @@ def cmd_export(ctx, a):
                  for m in CITE.finditer(view)]
         ens = fm.get("enforces") or []
         contracts.append({"id": cid, "name": fm.get("name", cid), "root": fm.get("root") == "yes",
-                          "level": level.get(cid, 0), "leaf": fm.get("_leaf", False), "folder": fm.get("_folder"),
+                          "level": level.get(cid, 0), "leaf": fm.get("_leaf", False), "kind": "structural" if fm.get("_path") else "conceptual", "path": fm.get("_path"),
                           "implements": fm.get("implements") or [],
                           "enforces": [e for e in ens if not is_path(e)], "files": [e for e in ens if is_path(e)],
                           "purpose": secs.get("Purpose", "").strip(), "view": secs.get("View", "").strip(),
@@ -2831,6 +2867,10 @@ def main():
             ctx = None
         sys.exit(cmd_reply(ctx, a))
     ctx = Ctx(find_workspace(root, a.workspace), root, Path(__file__).resolve().parent)
+    if a.cmd == "export":  # may be run by a copy of the tool kept elsewhere (the factory's): the checks are the project's
+        named = ctx.paths_setting("Tests folder")
+        if named and (root / named[0]).is_dir():
+            ctx.tests = (root / named[0]).resolve()
     handlers = {"verify": cmd_verify, "ticket": cmd_ticket, "outside": cmd_outside, "doc": cmd_doc, "clause": cmd_clause,
                 "edge": cmd_edge, "files": cmd_files, "folders": cmd_folders, "root": cmd_root, "contract": cmd_contract, "scope": cmd_scope,
                 "summary": cmd_summary, "handoff": cmd_handoff, "quote": cmd_quote, "find": cmd_find,

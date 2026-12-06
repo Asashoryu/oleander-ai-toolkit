@@ -196,7 +196,7 @@ body[data-mode="graph"] #collapse { display: none; }
 
 /* graph view */
 #gwrap { position: fixed; top: 67px; left: 0; right: 0; bottom: 0; }
-#gview { position: absolute; inset: 0; overflow: hidden; cursor: grab; }
+#gview { position: absolute; inset: 0; overflow: hidden; cursor: grab; touch-action: none; }
 #gview.drag { cursor: grabbing; }
 #gworld { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 #gedges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }

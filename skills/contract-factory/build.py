@@ -22,6 +22,7 @@ import mimetypes
 import os
 import re
 import secrets
+import shutil
 import signal
 import sqlite3
 import subprocess
@@ -940,12 +941,30 @@ def start(a):
         if first:
             keep_password(first, getpass.getpass("again: "))
 
+    def tailnet_urls(port):
+        """The tailnet addresses `tailscale serve` already forwards to this port ([] when none, or tailscale is not there)."""
+        try:
+            r = subprocess.run([shutil.which("tailscale") or "tailscale", "serve", "status", "--json"], capture_output=True, text=True, timeout=10, check=True)
+            web = json.loads(r.stdout).get("Web", {})
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return []
+        out = []
+        for host, cfg in web.items():
+            if any(h.get("Proxy", "").rstrip("/").endswith(f":{port}") for h in cfg.get("Handlers", {}).values()):
+                out.append("https://" + (host[:-4] if host.endswith(":443") else host) + "/")
+        return out
+
     def ready(url, password):
         print(f"contract factory on {url} · {len(registry.load())} projects · Ctrl-C to stop", flush=True)
         if not registry.load():
             print("none yet: go to a project folder and run `build.py add-path`", flush=True)
         if password:
-            print(f"password required. From your other devices: tailscale serve --bg --https=8443 {url.rstrip('/')}", flush=True)
+            port = url.rstrip("/").rsplit(":", 1)[1]
+            shared = tailnet_urls(port)
+            if shared:
+                print("password required. From your other devices on the tailnet: " + "  ".join(shared), flush=True)
+            else:
+                print(f"password required. Not shared on the tailnet yet: tailscale serve --bg --https=8443 {url.rstrip('/')}", flush=True)
         else:
             print("no password set (`build.py password`, then start again): no chat to the agents, this computer only", flush=True)
         try:

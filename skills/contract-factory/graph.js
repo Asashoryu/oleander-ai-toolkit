@@ -10,7 +10,6 @@
   const W = 280, GAP_X = 70, GAP_Y = 120, GAP_STACK_X = 60, GAP_STACK_Y = 26, PAD = 80, LABEL = 130, MOVE = 420;
   const STACK_FROM = 4, STACK_ROWS = 5, TRUNK = GAP_STACK_X / 2, GUTTER = 14, BUS = 44;
   const isOpen = t => t.status === "open" || t.status === "rerouted";
-
   // ------------------------------------------------------------------ index
   let D, C, K, down, up, tByKey, kids, levels, lv, pos, broken, main, tree;
   const linked = key => down[key].length || (up[key] || []).length || tByKey[key] || broken[key];
@@ -482,7 +481,20 @@
 
   // ------------------------------------------------------------------ pan/zoom
   let tx = 0, ty = 0, sc = 1;
-  function apply() { world.style.transform = `translate(${tx}px,${ty}px) scale(${sc})`; }
+  // the view stays on the graph: it cannot be zoomed out beyond the whole graph, and it can be moved only within its edges (MARGIN of empty space at most);
+  // a graph smaller than the screen on one axis is not moved on that axis
+  const MARGIN = 60, MAXZOOM = 3;
+  const minScale = () => { const r = view.getBoundingClientRect(); return bounds.w && r.width ? Math.min(r.width / bounds.w, r.height / bounds.h, 1) : .06; };
+  function clamp() {
+    if (!bounds.w) return;
+    const r = view.getBoundingClientRect(); if (!r.width) return;
+    sc = Math.min(MAXZOOM, Math.max(minScale(), sc));
+    const w = bounds.w * sc, h = bounds.h * sc;
+    tx = w <= r.width ? (r.width - w) / 2 : Math.min(MARGIN, Math.max(r.width - w - MARGIN, tx));
+    ty = h <= r.height ? 10 : Math.min(MARGIN, Math.max(r.height - h - MARGIN, ty));
+  }
+  function apply() { clamp(); world.style.transform = `translate(${tx}px,${ty}px) scale(${sc})`; }
+  window.addEventListener("resize", () => { if (built) apply(); });
   const animate = () => { world.style.transition = "transform .35s cubic-bezier(0.22,1,0.36,1)"; apply(); setTimeout(() => world.style.transition = "", 360); };
   { // the legend is in a window, opened from the settings of the hub (or with ? on the graph)
     const lg = document.getElementById("glegend");
@@ -498,12 +510,12 @@
   }
   // scrolling (two fingers or the wheel) moves the graph; a pinch, or Ctrl/Cmd with the wheel, zooms on the pointer
   view.addEventListener("wheel", e => {
-    e.preventDefault(); world.style.transition = "";
+    e.preventDefault(); world.style.transition = ""; stopGlide();
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? view.clientHeight : 1;  // some browsers count lines or pages
     let dx = e.deltaX * unit, dy = e.deltaY * unit;
     if (e.ctrlKey || e.metaKey) {  // a pinch arrives as Ctrl + small steps; a wheel notch is large, so it is capped
       const r = view.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
-      const ns = Math.min(2.5, Math.max(.06, sc * Math.exp(-Math.max(-25, Math.min(25, dy)) * .01)));
+      const ns = Math.min(MAXZOOM, Math.max(minScale(), sc * Math.exp(-Math.max(-25, Math.min(25, dy)) * .01)));
       tx = mx - (mx - tx) * ns / sc; ty = my - (my - ty) * ns / sc; sc = ns;
     } else {
       if (e.shiftKey && !dx) { dx = dy; dy = 0; }  // Shift + wheel: sideways
@@ -511,14 +523,61 @@
     }
     apply();
   }, { passive: false });
-  let drag = null;
-  view.addEventListener("pointerdown", e => { if (e.button === 0) drag = { x: e.clientX, y: e.clientY, tx, ty, moved: false }; });
-  window.addEventListener("pointermove", e => {
-    if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (!drag.moved && Math.hypot(dx, dy) < 4) return; drag.moved = true; view.classList.add("drag"); tx = drag.tx + dx; ty = drag.ty + dy; apply();
+  // one finger or the mouse drags the graph, a tap selects; two fingers pinch (zoom on their middle) and drag together
+  let drag = null, pinch = null, glide = 0;
+  const fingers = new Map(), trace = [];  // trace: the last positions of a finger, to know how fast it let go
+  const stopGlide = () => { cancelAnimationFrame(glide); glide = 0; };
+  // a quick flick keeps the graph moving and slows it down (about 0.3 s to lose most of the speed); a graph edge stops it on that axis
+  function startGlide(vx, vy) {
+    stopGlide(); let last = performance.now();
+    const step = now => {
+      const dt = Math.min(40, now - last); last = now;
+      const k = Math.exp(-dt / 325), nx = tx + vx * dt, ny = ty + vy * dt;
+      tx = nx; ty = ny; apply();
+      vx = Math.abs(tx - nx) > .5 ? 0 : vx * k; vy = Math.abs(ty - ny) > .5 ? 0 : vy * k;
+      glide = Math.hypot(vx, vy) > .03 ? requestAnimationFrame(step) : 0;
+    };
+    glide = requestAnimationFrame(step);
+  }
+  const pair = () => { const [a, b] = [...fingers.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+  view.addEventListener("pointerdown", e => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    stopGlide(); trace.length = 0;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.size === 2) {
+      drag = null; const r = view.getBoundingClientRect(), p = pair();
+      pinch = { d: p.d, sc, tx, ty, x: p.x - r.left, y: p.y - r.top };
+      view.classList.add("drag");
+    } else if (fingers.size === 1) drag = { x: e.clientX, y: e.clientY, tx, ty, moved: false };
   });
+  window.addEventListener("pointermove", e => {
+    if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && fingers.size >= 2) {
+      const r = view.getBoundingClientRect(), p = pair(), mx = p.x - r.left, my = p.y - r.top;
+      const ns = Math.min(MAXZOOM, Math.max(minScale(), pinch.sc * p.d / pinch.d));
+      tx = mx - (pinch.x - pinch.tx) * ns / pinch.sc; ty = my - (pinch.y - pinch.ty) * ns / pinch.sc; sc = ns;
+      world.style.transition = ""; apply(); return;
+    }
+    if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < (e.pointerType === "mouse" ? 4 : 9)) return;
+    drag.moved = true; view.classList.add("drag"); world.style.transition = ""; tx = drag.tx + dx; ty = drag.ty + dy; apply();
+    trace.push({ t: e.timeStamp, x: tx, y: ty }); if (trace.length > 6) trace.shift();
+  });
+  const lift = e => {
+    fingers.delete(e.pointerId);
+    if (pinch && fingers.size < 2) { pinch = null; view.classList.remove("drag"); drag = null; }
+  };
+  window.addEventListener("pointercancel", e => { lift(e); if (!fingers.size) { drag = null; view.classList.remove("drag"); } });
   window.addEventListener("pointerup", e => {
-    const d = drag; drag = null; view.classList.remove("drag");
+    const wasPinch = !!pinch; lift(e);
+    const d = wasPinch ? null : drag; drag = null; if (!pinch) view.classList.remove("drag");
+    if (d && d.moved && e.pointerType !== "mouse") {  // the speed of the last 100 ms
+      const from = trace.find(s => e.timeStamp - s.t <= 100), to = trace[trace.length - 1];
+      if (from && to && to.t > from.t && e.timeStamp - to.t < 80) {
+        const vx = (to.x - from.x) / (to.t - from.t), vy = (to.y - from.y) / (to.t - from.t);
+        if (Math.hypot(vx, vy) > .25) startGlide(vx, vy);
+      }
+    }
     if (!d || d.moved || !(e.target instanceof Node) || !view.contains(e.target)) return;
     const rd = e.target.closest("[data-read]");
     if (rd) { trail.length = 0; return openPanel(rd.dataset.read); }

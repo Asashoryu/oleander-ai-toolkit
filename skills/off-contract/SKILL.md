@@ -48,6 +48,7 @@ Names follow **Names** (1 to 3 words). An entry is one thing: do not bundle two 
 
 - **Record without asking:** adding an entry and refining one. Not recording is the one thing the rule forbids, and nothing is lost: an entry can always be edited or closed.
 - **Ask before:** closing an entry (especially `not_planned`), reopening one, and moving a `draft` to `open`. These are the user's decisions, not yours. Put them to the user as one numbered list, each with your recommendation, and apply the ones they confirm.
+- **Keep `Done` and `Todo` of every entry you touch.** They are the source of truth of what was handled and what is left, and the handoff reads them there: `outside edit <name> --done "<what was done and how, in this session>" --todo "<what is left>"` (`add` takes them too). Do it for every entry the session worked on, not only the ones you change here.
 - Use `contract-tools outside add|edit|status|close|reopen`: each change is logged. Never edit the files by hand and never delete an entry for a real idea (only a mistaken one: `outside remove`).
 
 ## 4. Hand over

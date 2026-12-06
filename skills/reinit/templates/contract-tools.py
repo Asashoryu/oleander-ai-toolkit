@@ -57,7 +57,8 @@ OFF_DIR = "off_contract"  # the register: one file O-<name>.md per entry, always
 OFF_KINDS = {"idea", "decision", "requirement", "uncontracted"}
 OFF_STATUSES = ("draft", "open", "closed")  # draft: an idea being explored; open: outside the contracts; closed: with a resolution
 OFF_RESOLUTIONS = ("completed", "not_planned")
-OFF_SECTIONS = ["Description", "Risk", "Log"]
+OFF_SECTIONS = ["Description", "Risk", "Done", "Todo", "Log"]  # Done and Todo are the source of truth of what was handled and what is left
+OFF_SECTIONS_OLD = ["Description", "Risk", "Log"]  # accepted on reading; the next write adds the two
 DOCS_DIR = "docs"
 DOC_KINDS = {"report", "research", "use-case", "reference"}
 DOC_STATUSES = {"draft", "final", "superseded"}
@@ -832,7 +833,8 @@ def entry_text(e):
         head.append(f"resolution: {e['resolution']}")
     head += [f"scope: {e['scope'] or '-'}", f"created: {e['created']}", "---"]
     log = "\n".join(e["log"]) or "-"
-    return ("\n".join(head) + f"\n\n# {e['name']}\n\n## Description\n{e['decision']}\n\n## Risk\n{e['risk'] or '-'}\n\n## Log\n{log}\n")
+    return ("\n".join(head) + f"\n\n# {e['name']}\n\n## Description\n{e['decision']}\n\n## Risk\n{e['risk'] or '-'}\n\n"
+            f"## Done\n{e.get('done') or '-'}\n\n## Todo\n{e.get('todo') or '-'}\n\n## Log\n{log}\n")
 
 
 def write_entry(ctx, e):
@@ -846,7 +848,7 @@ def log_entry(e, event, note=""):
 
 def new_entry(name, kind, status, decision, risk, scope):
     e = {"name": name, "kind": kind, "status": status, "resolution": "", "decision": decision, "risk": risk or "",
-         "scope": scope or "-", "created": now().replace("T", " "), "log": []}
+         "scope": scope or "-", "created": now().replace("T", " "), "log": [], "done": "", "todo": ""}
     e["added"] = e["created"][:10]
     log_entry(e, "created", f"{kind}, {status}")
     return e
@@ -922,11 +924,13 @@ def read_off_all(ctx):
         if not re.match(r"^\d{4}-\d\d-\d\d( \d\d:\d\d)?$", created):
             err(f"`created` must be YYYY-MM-DD HH:MM; found `{created}`")
         titles = [s for s, _ in sections(body)]
-        if titles != OFF_SECTIONS:
+        if titles not in (OFF_SECTIONS, OFF_SECTIONS_OLD):
             err(f"sections must be {', '.join(OFF_SECTIONS)} in this order; found: {', '.join(titles) or 'none'}")
         secs = dict(sections(body))
         desc, risk = secs.get("Description", "").strip(), secs.get("Risk", "").strip()
         risk = "" if risk == "-" else risk
+        done, todo = secs.get("Done", "").strip(), secs.get("Todo", "").strip()
+        done, todo = ("" if done == "-" else done), ("" if todo == "-" else todo)
         if not desc:
             err("no Description")
         if status == "open" and not risk:
@@ -940,7 +944,7 @@ def read_off_all(ctx):
                 if ("/" in token or "." in token) and not (ctx.root / token).exists():
                     err(f"names a path that does not exist: {token}")
         entries.append({"name": name, "kind": kind, "status": status, "resolution": res, "decision": desc, "risk": risk,
-                        "scope": scope, "created": created, "added": created[:10], "log": log})
+                        "scope": scope, "created": created, "added": created[:10], "log": log, "done": done, "todo": todo})
     return entries, errors
 
 
@@ -1680,7 +1684,7 @@ def cmd_outside(ctx, a):
             print(f"{OFF_DIR}/ has no {'entry' if a.all else 'open or draft entry'}")
         for e in shown:
             res = f"/{e['resolution']}" if e["resolution"] else ""
-            print(f"{e['name']}  {e['kind']}  {e['status']}{res}  {e['decision']}" + (f"  risk: {e['risk']}" if e["risk"] else "") + f"  [{e['scope']}]  {e['added']}")
+            print(f"{e['name']}  {e['kind']}  {e['status']}{res}  {e['decision']}" + (f"  risk: {e['risk']}" if e["risk"] else "") + f"  [{e['scope']}]  {e['added']}" + (f"  todo: {e['todo']}" if e["todo"] else ""))
         return 0
     if c == "sync":
         write_index(ctx)
@@ -1701,6 +1705,9 @@ def cmd_outside(ctx, a):
         if status == "open" and not (a.risk and a.risk.strip()):
             sys.exit("--risk is required for an open entry: why code and contracts drift (a draft needs none)")
         e = new_entry(a.name, a.kind, status, clean_cell(a.decision, "description"), clean_cell(a.risk, "risk"), clean_cell(a.scope, "scope"))
+        if a.done:
+            e["done"] = f"- {today()} · {clean_cell(a.done, 'done')}"
+        e["todo"] = clean_cell(a.todo, "todo") or ""
         write_entry(ctx, e)
         write_index(ctx)
         print(f"added {a.name} to {OFF_DIR}/ ({status})")
@@ -1718,6 +1725,12 @@ def cmd_outside(ctx, a):
             if value is not None and value != e[key]:
                 changes.append(f"{label} changed")
                 e[key] = value
+        if a.done:
+            e["done"] = (e["done"] + "\n" if e["done"] else "") + f"- {today()} · {clean_cell(a.done, 'done')}"
+            changes.append("done added")
+        if a.todo is not None and (clean_cell(a.todo, "todo") or "") != e["todo"]:
+            e["todo"] = clean_cell(a.todo, "todo") or ""
+            changes.append("todo changed")
         if not changes:
             print("nothing changed")
             return 0
@@ -1736,6 +1749,8 @@ def cmd_outside(ctx, a):
         if not note:
             sys.exit("--note says where it went (the contract that encodes it, or why it is not planned)")
         log_entry(e, f"closed {a.resolution}", note)
+        e["done"] = (e["done"] + "\n" if e["done"] else "") + f"- {today()} · closed {a.resolution}: {note}"
+        e["todo"] = ""
         e["status"], e["resolution"] = "closed", a.resolution
     elif c == "reopen":
         if e["status"] != "closed":
@@ -2233,11 +2248,31 @@ def cmd_handoff(ctx, a):
                 rows.append(f"- [{t['id']}](../tickets/{t['id']}.md) · {where}")
         return rows or ["- none"]
 
-    entries, _ = read_off(ctx)
-    out = [f"# Handoff {now()}", "", "## Stopped at", a.stopped_at + (f" ({a.why})" if a.why else ""), "", "## Scope"]
+    since = a.since
+    if not since:  # the session starts where the last handoff was written
+        last = sorted(d.glob("[0-9]*.md"))
+        m = re.match(r"^(\d{4}-\d\d-\d\d)-(\d\d)(\d\d)$", last[-1].stem) if last else None
+        since = f"{m.group(1)} {m.group(2)}:{m.group(3)}" if m else ""
+    all_entries, _ = read_off_all(ctx)
+
+    def touched(e):  # a line of its Log, or its creation, is not older than the start of the session
+        stamps = [re.sub(r"^- (\d{4}-\d\d-\d\d)[T ](\d\d:\d\d).*$", r"\1 \2", l) for l in e["log"]] + [e["created"]]
+        return any(len(s) >= 16 and s[:16] >= since for s in stamps)
+    mine = [e for e in all_entries if not since or touched(e)]
+    out = [f"# Handoff {now()}", "", "## Stopped at", a.stopped_at + (f" ({a.why})" if a.why else ""), "",
+           "## Session", a.summary or "not written", "", "## Scope"]
     out += [f"- {x}" for x in scope_items(ctx)] or ["- empty"]
-    out += ["", "## Off contract"]
-    out += [f"- `{e['name']}` ({e['kind']}, {e['status']}): {e['decision']}" + (f" — risk: {e['risk']}" if e["risk"] else "") for e in entries] or ["- empty"]
+    out += ["", "## Off contract", "Only the entries touched in this session" + (f" (since {since})" if since else "") + ". What was done and what is left is written in each entry (`Done`, `Todo`), which is the source of truth."]
+    for e in mine:
+        res = f"/{e['resolution']}" if e["resolution"] else ""
+        last_event = re.sub(r"^- \S+ · contract-tools · ", "", e["log"][-1]) if e["log"] else "created"
+        out.append(f"- [`{e['name']}`](../off_contract/O-{e['name']}.md) · {e['kind']} · {e['status']}{res} · {last_event}")
+    if not mine:
+        out.append("- none touched")
+    rest = [e for e in all_entries if e["status"] == "open" and e not in mine]
+    if rest:
+        names = ", ".join("`" + e["name"] + "`" for e in rest)
+        out.append(f"Open and not touched: {names}")
     out += ["", "## Tickets"]
     for dname in ("code", "contract", "escalate"):
         out += [f"**{dname}**"] + tl(lambda t, dname=dname: t["status"] == "open" and t["direction"] == dname)
@@ -2784,12 +2819,16 @@ def build_parser():
     oa.add_argument("--risk")
     oa.add_argument("--scope")
     oa.add_argument("--status", choices=["draft", "open"])
+    oa.add_argument("--done")
+    oa.add_argument("--todo")
     oe = o.add_parser("edit")
     oe.add_argument("name")
     oe.add_argument("--type", "--kind", dest="kind", choices=sorted(OFF_KINDS))
     oe.add_argument("--description", "--decision", dest="decision")
     oe.add_argument("--risk")
     oe.add_argument("--scope")
+    oe.add_argument("--done", help="what was handled and how: added as a dated line to Done")
+    oe.add_argument("--todo", help="what is left: replaces Todo (empty to clear)")
     ost = o.add_parser("status")
     ost.add_argument("name")
     ost.add_argument("to", choices=["draft", "open"])
@@ -2922,6 +2961,8 @@ def build_parser():
     h.add_argument("--decisions")
     h.add_argument("--next")
     h.add_argument("--skills")
+    h.add_argument("--summary", help="a free description of what was done in the session")
+    h.add_argument("--since", help="YYYY-MM-DD HH:MM: the start of the session (default: the last handoff)")
     return ap
 
 

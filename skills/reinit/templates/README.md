@@ -136,12 +136,19 @@ Use a fixed price for today.
 ## Risk
 The billing contract does not describe it, so code and contracts diverge until re-contracted.
 
+## Done
+- 2026-11-21 · billing contract read, the price is not mentioned
+
+## Todo
+ask whether the price stays fixed, then add a clause
+
 ## Log
 - 2026-11-20T10:20 · contract-tools · created · decision, open
 ```
 
 - **Status.** `draft`: an idea being explored, free to change; it does not stop the project from being stable. `open`: outside the contracts, with its risk; the project is not stable while one is open. `closed`: with a `resolution` (`completed`: it is now in a contract, or accepted as excluded, and the note says where; `not_planned`: dropped, and the note says why). Closed entries are never deleted: they are the history.
 - **Types.** `idea` (a thing discussed and not decided), `decision` (taken outside the contracts), `requirement` (a new one, not yet contracted), `uncontracted` (a file or folder no contract enforces; `scope` is required).
+- **Done and Todo are the source of truth** of what was handled and what is left. `Done` grows by dated lines (`outside edit --done "..."`, what was done and how); `Todo` is replaced (`--todo "..."`, empty to clear) and is emptied when the entry is closed, which also writes a `Done` line with the note. The handoff points here: it does not copy them.
 - **Edit it.** With `contract-tools outside add|edit|status|close|reopen|list`: every change adds a line to the Log. A `Description` is always required, a `Risk` from the moment the entry is `open`.
 - **Re-contracting.** `recontract` reads the register. Each `open` entry is either encoded in a contract or accepted as excluded (added to **Excluded**), then closed `completed` with the note naming where; a dropped idea is closed `not_planned`.
 - **No forgotten drift.** Every entry stays visible until it is dealt with. A file that no contract enforces must be recorded as `uncontracted`; the lint fails until it is, and `which-contracts`/`find` exit 3 with `OFF CONTRACT`.
@@ -346,7 +353,7 @@ One script, `contract-tools.py` in the tests folder, run from the project root. 
 | `clause rename <contract> <old> <new>` | Renames the rows, the verification file and every `<contract>#<old>` |
 | `clause remove <contract> <name>` | Removes the rows and the file, and makes an open ticket on it `obsolete` |
 | `ticket new\|log\|status\|direction\|reopen\|list\|sweep` | The only way to write tickets (see **Ticket format**) |
-| `outside add <name> --type idea\|decision\|requirement\|uncontracted --description D [--risk R] [--scope S] [--status draft\|open]` | Adds an entry file to `off_contract/` (an idea starts as `draft`, the others `open`, which needs a Risk); `edit` changes it, `status <name> draft\|open` moves it, `close <name> --resolution completed\|not_planned --note N` closes it, `reopen` reopens it, `list [--all]` prints them, `init` creates the folder, `migrate` turns an old `off_contract.md` and `T-off_contract` into entry files, `sync` regenerates the index; every change is logged |
+| `outside add <name> --type idea\|decision\|requirement\|uncontracted --description D [--risk R] [--scope S] [--status draft\|open] [--done D] [--todo T]` | Adds an entry file to `off_contract/` (an idea starts as `draft`, the others `open`, which needs a Risk); `edit` changes it, `status <name> draft\|open` moves it, `edit <name> --done D --todo T` records what was handled and what is left, `close <name> --resolution completed\|not_planned --note N` closes it, `reopen` reopens it, `list [--all]` prints them, `init` creates the folder, `migrate` turns an old `off_contract.md` and `T-off_contract` into entry files, `sync` regenerates the index; every change is logged |
 | `doc new <name> --kind report\|research\|use-case\|reference --title T [--supports a,b] [--status draft] [--folder F]` | Creates `docs/<name>.md` (or `docs/<folder>/<name>.md`) with the front matter; `doc list` prints the index. The prose is written by hand. |
 | `scope add\|clear\|list` | Keeps `scope.txt` |
 | `quote <contract>#<clause>` or `quote --all <contract>` | Prints the exact text of a clause as a quote, with the `path:line` of the contract. `--chat` is for a chat reply: the reference is a markdown link that opens the contract rendered; never use it in a ticket, handoff or contract |

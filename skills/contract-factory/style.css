@@ -451,6 +451,23 @@ body:has(#gpanel.open) #chibi:not([data-chat]) :is(.bubble,.blog){display:none}
 #chibi .hi.open{background:#ffe27a40}
 #chibi .hi.open .hs{display:none}
 #chibi .hi.open .hf{display:block}
+#chibi .hi{flex-wrap:wrap}
+#chibi .hi .hn{flex:none;min-width:18px;padding:0 5px;border-radius:999px;background:var(--ink,#1d1d1b);color:var(--card,#fffaf0);font:700 10px/16px var(--mono);text-align:center}
+#chibi .hi.open .hn{display:none}
+#chibi .hi .hst{display:none;flex:1 1 100%;margin:6px 0 2px 0;padding:6px 0 0 10px;border-top:1.5px dashed #0003;max-height:240px;overflow:auto}
+#chibi .hi.open .hst{display:block}
+#chibi .hst>b{display:block;margin-bottom:3px;font-size:10px;text-transform:uppercase;letter-spacing:.04em;opacity:.55}
+#chibi .st{display:flex;gap:6px;padding:1px 0;opacity:.8;font-size:11px}
+#chibi .st .ht{opacity:.5;flex:none}
+#chibi .st .sk{flex:none;min-width:58px;font:700 9px/16px var(--mono);text-transform:uppercase;opacity:.6}
+#chibi .st .ss{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chibi .st.think .ss{font-style:italic;opacity:.75}
+#chibi .st.tool .ss{font-family:var(--mono);font-size:10px}
+#chibi .st.say .ss{font-weight:600}
+#chibi .st.error .ss,#chibi .st.error .sk{color:#c0392b}
+#chibi .st.pass .sk{color:#2f8f5b}
+#chibi .st.side{padding-left:10px;opacity:.6}
+#chibi .hi.work .hs{font-style:italic;opacity:.7}
 #chibi .hi.error .hs,#chibi .hi.error .hf{color:#c0392b}
 #chibi .hi.tool .hs::before{content:"⚙ "}
 @keyframes adots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
@@ -909,3 +926,8 @@ html.hub-panel #ginfo { opacity: 0; transform: translateX(-28px); visibility: hi
 #offpanel .ob ul { margin: 4px 0 0; padding-left: 16px; font: 11.5px/1.5 var(--mono); }
 #offpanel .oc { cursor: pointer; text-decoration: underline; }
 #offpanel .empty { color: var(--text-3); font-size: 14px; }
+
+/* the bubble while it reasons: the last message stays, marked */
+#chibi .btag{display:inline-block;padding:0 7px;border:1.5px dashed currentColor;border-radius:999px;font:700 9px/15px var(--mono);text-transform:uppercase;letter-spacing:.04em;opacity:.7;animation:chtag 1.6s ease-in-out infinite}
+@keyframes chtag{0%,100%{opacity:.35}50%{opacity:.85}}
+html.still #chibi .btag{animation:none}

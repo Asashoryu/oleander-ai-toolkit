@@ -412,12 +412,20 @@
     if (on) {
       const l = latest();
       if (!cur && l) { cur = l.cur; bmeta.innerHTML = l.meta; bubble.classList.toggle("bad", l.bad); }
-      if (dock.dataset.sym === "talk") mood("idle");
-      return expand();
+      const woke = dock.dataset.sym === "sleep";
+      if (dock.dataset.sym === "talk" || woke) mood("idle");
+      expand();
+      if (woke) rest();  // awake: back to what its session is doing (thinking, working, a question)
+      return;
     }
     blog.hidden = true; bubble.classList.remove("wide");
     if (dock.dataset.sym === "sleep") { cur = null; bubble.classList.remove("bad"); bmeta.innerHTML = ""; }
     plainInto(btext, dock.dataset.sym === "sleep" ? "Zzz.." : cur ? cur.text : "");
+    // the chat is closed: when it is not thinking or working it goes back to sleep, after a moment
+    if (dock.dataset.sym !== "sleep" && !busy(sessions[curKey])) {
+      clearTimeout(sleepTimer);
+      sleepTimer = setTimeout(() => { if (!chatting && !busy(sessions[curKey])) mood("sleep"); }, CHAT_SLEEP);
+    }
   }
   function ownerOf(file) {
     if (!file || !prev) return null;
@@ -428,10 +436,11 @@
   const POSE = { confused: "think", ask: "idle" }, PACK_POSE = { confused: "think", ask: "talk" };
   // how long a message or an outcome stays before the character goes back to what the session is doing
   const HOLD = { talk: 6000, fail: 4000, pass: 4000, confused: 8000 };
-  const SLEEP_AFTER = 25000, GIVE_UP = 600000, GIVE_UP_ASK = 1800000;  // silence: turn over, session stuck, question unanswered
+  const SLEEP_AFTER = 25000, CHAT_SLEEP = 4000, GIVE_UP = 600000, GIVE_UP_ASK = 1800000;  // silence: turn over, session stuck, question unanswered
   const sessions = {};  // what each session is doing: turn open, tools without a result, pending question
   let typing = 0, holdTimer = 0, sleepTimer = 0, held = 0, cur = null, curKey = "", curSession = "";
   function mood(m) {
+    if (m === "sleep" && chatting) m = "idle";  // it sleeps only when it is not thinking and the chat is closed: with the chat open it stays awake
     const was = dock.dataset.sym;
     dock.className = "m-" + (POSE[m] || m);
     dock.dataset.sym = m;
@@ -484,7 +493,12 @@
     else if (s && s.pending.size) { const p = [...s.pending.values()].pop(); show(p.mood, p.e, p.e.text); }
     else if (s && s.open) {
       mood("think");
-      if (!keep && !(cur && cur.of.kind === "think" && cur.of.session === s.session)) say({ kind: "think", session: s.session }, "Uhm..");
+      if (!keep && !(cur && cur.of.kind === "think" && cur.of.session === s.session)) {
+        // thinking with nothing to say: the bubble keeps the last message of the session, marked as what it is reasoning on
+        const last = lastBy[s.session] || (!focus ? lastAny : null);
+        say({ kind: "think", session: s.session, full: last ? last.cur.full : "" }, last ? last.cur.text : "Uhm..");
+        bmeta.innerHTML = (last ? last.meta : "") + `<span class="btag">sta ragionando…</span>`;
+      }
     } else {
       if (cur && cur.of.kind === "think" && !cur.of.text) mood("sleep");  // interrupted while thinking: nothing to keep in the bubble
       if (dock.dataset.sym !== "sleep") { mood("idle"); sleepTimer = setTimeout(() => mood("sleep"), SLEEP_AFTER); }
@@ -568,6 +582,7 @@
     if (g) return window.__cf.show(document.body.dataset.mode || "graph", g.dataset.go);
     const move = ev.target.closest("[data-log]");
     if (move) return turnLog(move.dataset.log);
+    if (ev.target.closest(".hst")) return;
     const item = ev.target.closest(".hi[data-at]");
     if (item) {
       const at = +item.dataset.at, open = item.classList.toggle("open");
@@ -618,10 +633,14 @@
       if (r.ok) return await r.json();
     } catch {}
     // no transcript to read: what the page has received since it was opened
-    const session = log.session || curSession, h = history[session] || [];
+    const session = log.session || curSession, h = (history[session] || []).filter(m => m.kind === "say" || m.kind === "ask").map(m => ({ ...m, steps: [] }));
     const end = log.until === null ? h.length : Math.min(log.until, h.length), start = Math.max(0, end - GROUP);
     return { session, total: h.length, start, items: h.slice(start, end), partial: true };
   }
+  // what the agent did to reach an answer, in order: each kind has its own look (thinking, tool, message, question, error)
+  const STEP = { think: "pensiero", tool: "strumento", say: "messaggio", ask: "domanda", error: "errore", pass: "test ok", work: "lavoro" };
+  const stepsHTML = (steps, today) => steps.length ? `<div class="hst"><b>${steps.length} messaggi per arrivare qui</b>${steps.map(s =>
+    `<div class="st ${esc(s.kind)}${s.side ? " side" : ""}"><span class="ht">${s.day && s.day !== today ? esc(s.day) + " " : ""}${esc(s.time)}</span><span class="sk">${esc(STEP[s.kind] || s.kind)}${s.side ? " · sub" : ""}</span><span class="ss" title="${esc(s.full || s.text)}">${esc(PROSE.has(s.kind) ? unmark(s.text) : s.text)}</span></div>`).join("")}</div>` : "";
   async function drawLog() {
     const turn = ++log.asked, d = await readLog();
     if (turn !== log.asked || blog.hidden) return;  // a newer request took over
@@ -629,7 +648,7 @@
     const end = d.start + d.items.length, latest = log.until === null;
     if (d.agent) names[d.session] = { agent: d.agent, title: d.title };
     const name = focus && (d.missing || d.session === focus.chat) ? focus.name : labelOf(d.session);
-    const sig = JSON.stringify([d.session, d.start, d.total, end, d.partial, name]);
+    const sig = JSON.stringify([d.session, d.start, d.total, end, d.partial, name, d.items.map(x => (x.steps || []).length)]);
     if (sig === log.shown) return;
     const samePlace = log.shown && JSON.parse(log.shown)[1] === d.start;
     const scroll = blog.scrollTop;
@@ -637,10 +656,10 @@
     const nav = (to, text, title, off) => `<button type="button" data-log="${to}" title="${title}" aria-label="${title}"${off ? " disabled" : ""}>${text}</button>`;
     const today = new Date().toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" });
     blog.innerHTML = `<div class="lhead"><span title="${esc(name)} · sessione ${esc(d.session || "-")}">${esc(name)}${d.partial ? " · solo da quando la pagina è aperta" : ""}</span>
-      <span class="lnav">${nav("first", "«", "i primi messaggi", d.start === 0)}${nav("older", "‹", "5 messaggi precedenti", d.start === 0)}<b>${d.total ? `${d.start + 1}–${end} di ${d.total}` : "0"}</b>${nav("newer", "›", "5 messaggi successivi", latest)}${nav("last", "»", "gli ultimi messaggi", latest)}</span></div>`
+      <span class="lnav">${nav("first", "«", "le prime risposte", d.start === 0)}${nav("older", "‹", "5 risposte precedenti", d.start === 0)}<b>${d.total ? `${d.start + 1}–${end} di ${d.total}` : "0"}</b>${nav("newer", "›", "5 risposte successive", latest)}${nav("last", "»", "le ultime risposte", latest)}</span></div>`
       + (d.items.length ? d.items.map((x, i) =>
-        `<div class="hi ${esc(x.kind)}${log.open.has(d.start + i) ? " open" : ""}" data-at="${d.start + i}"><span class="ht">${x.day && x.day !== today ? esc(x.day) + " " : ""}${esc(x.time)}</span><span class="hs">${esc(PROSE.has(x.kind) ? unmark(x.text) : x.text)}</span><div class="hf"></div></div>`).join("")
-        : `<div class="hi">${d.missing ? "cronologia non disponibile per questo agente" : "nessun messaggio"}</div>`);
+        `<div class="hi ${esc(x.kind)}${log.open.has(d.start + i) ? " open" : ""}" data-at="${d.start + i}"><span class="ht">${x.day && x.day !== today ? esc(x.day) + " " : ""}${esc(x.time)}</span><span class="hs">${esc(PROSE.has(x.kind) ? unmark(x.text) : x.text)}</span>${(x.steps || []).length ? `<span class="hn" title="messaggi di ragionamento">${x.steps.length}</span>` : ""}<div class="hf"></div>${stepsHTML(x.steps || [], today)}</div>`).join("")
+        : `<div class="hi">${d.missing ? "cronologia non disponibile per questo agente" : "nessuna risposta"}</div>`);
     blog.querySelectorAll(".hf").forEach((el, i) => fullInto(el, d.items[i].kind, d.items[i].full));
     blog.scrollTop = samePlace ? scroll : latest ? blog.scrollHeight : 0;
   }

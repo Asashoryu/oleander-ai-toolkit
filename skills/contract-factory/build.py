@@ -419,10 +419,10 @@ class OpenCode:
         for s in family:
             for row in replay.rows(con, s["id"]):
                 for e in replay.part(s["id"], s["id"] != top, s["title"] or "", row, top):
-                    if e["kind"] not in ("end", "result", "prompt"):
+                    if e["kind"] not in ("end", "result"):
                         day = time.strftime("%d/%m", time.localtime((row["time_created"] or 0) / 1000))
-                        found.append((row["time_created"] or 0, {"kind": e["kind"], "text": e["text"],
-                                      "full": e.get("full") or e["text"], "time": e["time"], "day": day}))
+                        found.append((row["time_created"] or 0, {"kind": e["kind"], "text": e.get("text", ""),
+                                      "full": e.get("full") or e.get("text", ""), "time": e["time"], "day": day, "side": s["id"] != top}))
         out = [m for _, m in sorted(found, key=lambda x: x[0])]
         self.cache[top] = (state, out)
         return out
@@ -476,6 +476,35 @@ class OpenCode:
             if recent:
                 return max(recent, key=lambda r: r["time_updated"] or 0)["id"]
         return named if any(r["id"] == named for r in rows) else None
+
+
+def answers(items):
+    """The history of a conversation as its answers: one per turn (what follows a prompt of the user), the last message
+    that tells or asks something being the answer, and everything else of the turn (thinking, tools, earlier messages,
+    subagents) its `steps`. A turn with no such message is shown as work done, still going when it is the last."""
+    turns, cur = [], []
+    for m in items:
+        if m["kind"] == "prompt" and not m.get("side"):
+            if cur:
+                turns.append(cur)
+            cur = []
+        elif m["kind"] != "prompt":
+            cur.append(m)
+    if cur:
+        turns.append(cur)
+    small = lambda m: {k: m.get(k, "") for k in ("kind", "text", "full", "time", "day", "side")}
+    out = []
+    for i, turn in enumerate(turns):
+        at = next((j for j in range(len(turn) - 1, -1, -1) if turn[j]["kind"] in ("say", "ask") and not turn[j].get("side")), None)
+        if at is not None:
+            head, steps = small(turn[at]), [small(m) for j, m in enumerate(turn) if j != at]
+        else:
+            last = turn[-1]
+            why = "in corso…" if i == len(turns) - 1 else "nessuna risposta"
+            head = {**small(last), "kind": "work", "text": why, "full": why}
+            steps = [small(m) for m in turn]
+        out.append({**head, "steps": steps})
+    return out
 
 
 class Agents:
@@ -587,14 +616,14 @@ class Agents:
                     continue
                 for e in events:
                     kind = e["kind"]
-                    if kind in ("end", "result", "prompt") or (kind == "think" and not e["text"]):
+                    if kind in ("end", "result") or (kind == "think" and not e["text"]):
                         continue
                     if kind == "confused":  # a live judgement on recent times: in the past only the failed action stays
                         if "id" not in e:
                             continue
                         kind = "error"
-                    found.append((at, {"kind": kind, "text": e["text"], "full": e.get("full") or e["text"],
-                                       "time": at.strftime("%H:%M:%S"), "day": at.strftime("%d/%m")}))
+                    found.append((at, {"kind": kind, "text": e.get("text", ""), "full": e.get("full") or e.get("text", ""),
+                                       "time": at.strftime("%H:%M:%S"), "day": at.strftime("%d/%m"), "side": bool(e.get("side"))}))
         out = [m for _, m in sorted(found, key=lambda x: x[0])]
         self.cache[main.stem] = (state, out)
         return out
@@ -616,6 +645,7 @@ class Agents:
             ident, title, agent, items = main.stem[:8], "", "claude", self.messages(main)
         else:
             return None
+        items = answers(items)
         end = len(items) if until is None else max(0, min(until, len(items)))
         start = max(0, end - n)
         return {"session": ident, "agent": agent, "title": title, "total": len(items), "start": start,

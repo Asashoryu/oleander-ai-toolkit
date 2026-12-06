@@ -723,9 +723,7 @@ def domain_files(ctx):
 
 def lint_root(ctx, fms, errors):
     """The one shape the graph must have: the repository has its root contract."""
-    cid = ctx.root_id()
-    if not domain_files(ctx):
-        return
+    cid = ctx.root_id()  # always required, even before the first file: the graph starts from it
     if cid in fms:
         if fms[cid].get("root") != "yes":
             errors.append(f"{cid}: the contract of the repository must be a root (`root set {cid}`)")

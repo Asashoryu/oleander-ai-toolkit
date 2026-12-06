@@ -163,8 +163,8 @@ body.still * { transition: none !important; animation: none !important; }
       <dt><kbd>Alt</kbd>+<kbd>O</kbd></dt><dd>apri o chiudi il registro fuori contratto</dd>
       <dt><kbd>Alt</kbd>+<kbd>M</kbd></dt><dd>animazioni accese o spente</dd>
       <dt><kbd>Alt</kbd>+<kbd>N</kbd></dt><dd>apri o chiudi le macchine collegate (collegamento tra computer)</dd>
-      <dt><kbd>Alt</kbd>+<kbd>K</kbd></dt><dd>apri o chiudi questo elenco di scorciatoie</dd>
-      <dt><kbd>Alt</kbd>+<kbd>S</kbd></dt><dd>apri o chiudi le impostazioni</dd>
+      <dt><kbd>Alt</kbd>+<kbd>S</kbd></dt><dd>apri o chiudi questo elenco di scorciatoie</dd>
+      <dt><kbd>Alt</kbd>+<kbd>I</kbd></dt><dd>apri o chiudi le impostazioni</dd>
       <dt><kbd>Esc</kbd></dt><dd>chiudi le impostazioni, la legenda, o i workspace se li stai usando</dd>
     </dl>
   </section>
@@ -243,7 +243,7 @@ function keys(e) {
   if (e.key === "Escape" && this === window && !$("settings").open && document.body.classList.contains("open")) return panel(false);
   if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
   const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code), step = e.code === "KeyD" ? -1 : e.code === "KeyF" ? 1 : 0, toggles = e.code === "KeyW";
-  const quick = { KeyL: () => { $("settings").close(); legend(); }, KeyA: pickAvatar, KeyO: () => { try { frame.contentDocument.getElementById("offbtn").click(); } catch { /* no project shown */ } }, KeyM: () => setMotion(!$("motion").checked), KeyV: () => { try { frame.contentDocument.getElementById("aibtn").click(); } catch { /* no project shown */ } }, KeyN: () => $("settings").open && lastTab === "macs" ? $("settings").close() : settings("macs"), KeyK: () => $("settings").open && lastTab === "keys" ? $("settings").close() : settings("keys"), KeyS: () => $("settings").open ? $("settings").close() : settings() }[e.code];
+  const quick = { KeyL: () => { $("settings").close(); legend(); }, KeyA: pickAvatar, KeyO: () => { try { frame.contentDocument.getElementById("offbtn").click(); } catch { /* no project shown */ } }, KeyM: () => setMotion(!$("motion").checked), KeyV: () => { try { frame.contentDocument.getElementById("aibtn").click(); } catch { /* no project shown */ } }, KeyN: () => $("settings").open && lastTab === "macs" ? $("settings").close() : settings("macs"), KeyS: () => $("settings").open && lastTab === "keys" ? $("settings").close() : settings("keys"), KeyI: () => $("settings").open ? $("settings").close() : settings() }[e.code];
   if (!digit && !step && !toggles && !quick) return;
   e.preventDefault(); e.stopPropagation();
   if (quick) { if (!e.repeat) quick(); return; }
@@ -272,7 +272,7 @@ function embed(f) {
         b.setAttribute("aria-label", name);
         return b;
       };
-      const menu = f.button = make("hubbtn", "☰", "progetti (Alt+W)"), cog = make("hubgear", "⚙", "impostazioni");
+      const menu = f.button = make("hubbtn", "☰", "progetti (Alt+W)"), cog = make("hubgear", "⚙", "impostazioni (Alt+I)");
       menu.onclick = flip; cog.onclick = settings;
       if (!menu.isConnected) head.insertBefore(menu, head.firstChild);
       if (!cog.isConnected) head.insertBefore(cog, d.getElementById("hits"));

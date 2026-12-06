@@ -90,6 +90,8 @@
     let h = `<div class="bb" data-body="${esc(id)}"><p class="purpose">${linked(c.purpose)}</p>`;
     if (c.implements.length) h += `<p class="links">implementa ${c.implements.map(p => chip("up", p, p, C[p] ? C[p].name : "")
       + (c.implements.length > 1 && C[p] ? `<span class="vf">${esc(homePath(p).join(" / "))}</span>` : "")).join("")}</p>`;
+    const leaves = c.children.filter(ch => C[ch].leaf), inner = c.children.filter(ch => !C[ch].leaf);  // leaves are listed here, not drawn as boxes inside
+    if (leaves.length) h += `<p class="links">governa ${leaves.map(ch => chip("dn", ch, ch, C[ch].name)).join("")}</p>`;
     if (c.kind === "structural") {  // what it covers is its name: shown on its own, to open in the preview
       const root = c.path === "./", what = root ? "Repository coperto" : isDir(c) ? "Cartella coperta" : "File coperto";
       h += `<h3>${what}</h3><div class="files">${window.CF_LIVE ? `<button class="file" data-file="${esc(c.path)}" title="apri l'anteprima">${esc(c.path)}</button>` : `<span>${esc(c.path)}</span>`}</div>`;
@@ -99,7 +101,7 @@
     if (c.notes) h += `<h3>Note</h3><div class="md notes">${md(c.notes)}</div>`;
     const ts = tByC[id] || [];
     if (ts.length) h += `<h3>Ticket · ${ts.filter(isOpen).length} aperti su ${ts.length}</h3><div class="tkts">${ts.sort((a, b) => isOpen(b) - isOpen(a)).map(ticketHTML).join("")}</div>`;
-    if (c.children.length) h += `<h3>Contratti figli · ${c.children.length}</h3><div class="kids">${c.children.map(ch => boxHTML(ch, path + "/" + ch, id)).join("")}</div>`;
+    if (inner.length) h += `<h3>Contratti figli · ${inner.length}</h3><div class="kids">${inner.map(ch => boxHTML(ch, path + "/" + ch, id)).join("")}</div>`;
     return h + `</div>`;
   }
   function clauseHTML(k) {

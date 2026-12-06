@@ -43,7 +43,7 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-VERSION = 33  # raise it whenever this tool or the README format changes
+VERSION = 34  # raise it whenever this tool or the README format changes
 TYPES = {"unit", "interface", "integration", "end-to-end", "script", "ai-check", "covered-by"}
 SCRIPT_TYPES_NOT = {"ai-check", "covered-by"}
 SECTIONS = ["Purpose", "View", "Clauses", "Verification", "Notes"]
@@ -2738,7 +2738,7 @@ def cmd_export(ctx, a):
                  for m in CITE.finditer(view)]
         ens = fm.get("enforces") or []
         contracts.append({"id": cid, "name": fm.get("name", cid), "root": fm.get("root") == "yes",
-                          "level": level.get(cid, 0), "leaf": fm.get("_leaf", False), "kind": "structural" if fm.get("_path") else "conceptual", "path": fm.get("_path"),
+                          "level": level.get(cid, 0), "leaf": fm.get("_leaf", False), "kind": "structural" if fm.get("_path") else "conceptual", "covers": fm.get("_path"),  # `covers`: the one file or folder it covers; `path` (below): its own file
                           "implements": fm.get("implements") or [],
                           "enforces": [e for e in ens if not is_path(e)], "files": [e for e in ens if is_path(e)],
                           "purpose": secs.get("Purpose", "").strip(), "view": secs.get("View", "").strip(),

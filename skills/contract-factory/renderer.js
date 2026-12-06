@@ -25,10 +25,10 @@
   const openIn = id => [...desc(id), id].reduce((n, x) => n + (tByC[x] || []).filter(isOpen).length, 0);
   const kind = c => c.root ? ["root", "radice"] : c.leaf ? ["leaf", "foglia"] : ["mid", "intermedio"];
   // structural: covers exactly one file or folder (and is named after it); conceptual: anything else
-  const isDir = c => !!c.path && c.path.endsWith("/");
+  const isDir = c => !!c.covers && c.covers.endsWith("/");
   // one glyph says both: its shape the structure (folder or file: one path it covers; diamond: conceptual), its fill the role
   const icon = c => { const [, word, form] = shape(c), [kc, kl] = kind(c);
-    return `<span class="ico ${form} ${kc}" title="${esc(kl + ", " + word + (c.kind === "structural" ? ": copre " + c.path : ": copre più file o cartelle, o nessuno"))}"></span>`; };
+    return `<span class="ico ${form} ${kc}" title="${esc(kl + ", " + word + (c.kind === "structural" ? ": copre " + c.covers : ": copre più file o cartelle, o nessuno"))}"></span>`; };
   window.__icon = c => icon(c);
   const shape = c => c.kind !== "structural" ? ["c", "concettuale", "cpt"] : isDir(c) ? ["s", "strutturale", "dir"] : ["s", "strutturale", "doc"];
 
@@ -93,8 +93,8 @@
     const leaves = c.children.filter(ch => C[ch].leaf), inner = c.children.filter(ch => !C[ch].leaf);  // leaves are listed here, not drawn as boxes inside
     if (leaves.length) h += `<p class="links">governa ${leaves.map(ch => chip("dn", ch, ch, C[ch].name)).join("")}</p>`;
     if (c.kind === "structural") {  // what it covers is its name: shown on its own, to open in the preview
-      const root = c.path === "./", what = root ? "Repository coperto" : isDir(c) ? "Cartella coperta" : "File coperto";
-      h += `<h3>${what}</h3><div class="files">${window.CF_LIVE ? `<button class="file" data-file="${esc(c.path)}" title="apri l'anteprima">${esc(c.path)}</button>` : `<span>${esc(c.path)}</span>`}</div>`;
+      const root = c.covers === "./", what = root ? "Repository coperto" : isDir(c) ? "Cartella coperta" : "File coperto";
+      h += `<h3>${what}</h3><div class="files">${window.CF_LIVE ? `<button class="file" data-file="${esc(c.covers)}" title="apri l'anteprima">${esc(c.covers)}</button>` : `<span>${esc(c.covers)}</span>`}</div>`;
     } else if (c.files.length) h += `<h3>File che governa</h3><div class="files">${c.files.map(f => window.CF_LIVE ? `<button class="file" data-file="${esc(f.startsWith(".") || f.startsWith("/") ? f : "./" + f)}" title="apri l'anteprima">${esc(f)}</button>` : `<span>${esc(f)}</span>`).join("")}</div>`;
     h += `<h3>Come funziona</h3><div class="md">${md(c.view)}</div>`;
     h += `<h3>Clausole · ${c.clauses.length}</h3><div class="clauses">${c.clauses.map(k => clauseHTML(k)).join("")}</div>`;
@@ -158,7 +158,7 @@
     home = {};
     D.contracts.forEach(c => {
       const mine = under(c.id).map(f => f.replace(/^\.\//, ""));
-      const score = p => { const dir = (C[p].path ? C[p].path.replace(/^\.\//, "") : commonDir(C[p].files)).replace(/\/$/, "");
+      const score = p => { const dir = (C[p].covers ? C[p].covers.replace(/^\.\//, "") : commonDir(C[p].files)).replace(/\/$/, "");
         return dir && mine.length && mine.every(f => f.startsWith(dir + "/")) ? dir.split("/").length : 0; };
       const parents = c.implements.filter(p => C[p]);
       if (parents.length) home[c.id] = parents.slice().sort((a, b) => (C[b].kind === "structural") - (C[a].kind === "structural") || score(b) - score(a) || main.has(b) - main.has(a))[0];

@@ -46,5 +46,5 @@ read at startup, so restart opencode after installing.
 
 Skill content stays tool-neutral, as `docs/conventions.md` requires. When a
 sentence names a tool, prefer the lowercase opencode name or a neutral
-phrasing: `contract-handoff` says "invoke with the Skill tool" and works
+phrasing: "invoke with the Skill tool" works
 either way, but "the skill tool" is safer for both.

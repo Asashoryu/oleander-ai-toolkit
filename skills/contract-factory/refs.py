@@ -6,6 +6,7 @@ folder or absolute, so every form is understood here and the answer is always th
 Only text files inside the project are served; hidden folders, keys and environment files never are.
 """
 import fnmatch
+import mimetypes
 import re
 import urllib.parse
 from pathlib import Path
@@ -97,6 +98,26 @@ class Refs:
         except OSError:
             return None
 
+    def site(self, rel):
+        """(content type, bytes) of a file of the project for a page opened on its own: an html with its css, scripts and
+        images. A folder gives its index.html. Never outside the project, never a hidden or secret file."""
+        try:
+            real = (self.root / rel.lstrip("/")).resolve()
+            relpath = real.relative_to(self.root)
+            if real.is_dir():
+                real = real / "index.html"
+                relpath = real.relative_to(self.root)
+            if hidden(relpath) or not real.is_file() or real.stat().st_size > MAX_VIEWED:
+                return None
+            kind = mimetypes.guess_type(real.name)[0] or "application/octet-stream"
+            if real.suffix.lower() in (".js", ".mjs"):
+                kind = "text/javascript"
+            if kind.startswith("text/") or kind in ("application/json", "image/svg+xml"):
+                kind += "; charset=utf-8"
+            return kind, real.read_bytes()
+        except (OSError, ValueError):
+            return None
+
     def folder(self, title, paths):
         out = []
         for p in paths[:500]:
@@ -109,6 +130,18 @@ class Refs:
             out.append({"name": p.name if "*" not in title else rel.as_posix(), "path": rel.as_posix(), "dir": p.is_dir()})
         parent = Path(title).parent.as_posix() if "*" not in title and title not in (".", "") else None
         return {"kind": "folder", "title": title, "path": title, "entries": out, "parent": parent if parent not in (None, ".") else (None if title in (".", "") else "."), "cut": len(paths) > 500}
+
+    def stamp(self, ref):
+        """Changes whenever the file (or the folder's list, or the files a pattern matches) changes; "0" when there is none."""
+        try:
+            real = self.find(ref)
+            if real:
+                st = real.stat()
+                return f"{st.st_mtime_ns}.{st.st_size}"
+            matches = self.listing(ref)
+            return "0" if matches is None else str(hash(tuple((m.name, m.stat().st_mtime_ns) for m in matches)))
+        except OSError:
+            return "0"
 
     def exists(self, names):
         return {n: bool(self.find(n) or self.listing(n)) for n in names}
@@ -144,5 +177,5 @@ class Refs:
             text = "\n".join(lines[:MAX_LINES])[:MAX_BYTES]
         cid = next((c["id"] for c in self.contracts() if (self.root / c["path"]).resolve() == real), None)
         return {"path": str(real.relative_to(self.root)), "title": cid or real.name, "kind": "contract" if cid else "file",
-                "contract": cid, "markdown": real.suffix.lower() in (".md", ".markdown"), "text": text,
+                "contract": cid, "markdown": real.suffix.lower() in (".md", ".markdown"), "html": real.suffix.lower() in (".html", ".htm"), "text": text,
                 "line": line, "clause": clause, "cut": cut}

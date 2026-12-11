@@ -17,7 +17,10 @@ The document a skill attaches to for its input and state. Chosen by the workflow
 A skill a workflow relies on that is not part of this toolkit. Listed as a prerequisite and must be installed beforehand.
 
 **Handoff**
-A document that captures where a workflow stopped, so a fresh session can resume it.
+The document of the first versions that captured where a workflow stopped, so a fresh session could resume it. Replaced by the **stage**; the old files live in `stages/`, named by date.
+
+**Stage**
+A piece of the work, one file in the workspace's `stages/`: a summary, goals with how far each is, the steps taken (short lines, written as they are done: descriptive, not a plan), the contracts it holds locked and the sessions or subagents that worked on it. Its name is its identity, its creation time its order, `related` ties it to other stages. Its status is planned, building, complete, incomplete or abandoned (with the reason), said by whoever closes it. Stages going in parallel hold **locks** on the contracts they work on (the files a contract covers are locked with it), so two do not write the same contract.
 
 ## Learning
 
@@ -60,7 +63,7 @@ A verification created by `clause add` that fails until it is written ("not writ
 **Sweep**
 `ticket sweep`, run at the start of every parity check: closes as `obsolete` the tickets whose clause is gone, as `resolved` the code tickets whose verification now passes, and reopens the resolved ticket whose verification fails again. The flow ticket is exempt.
 **Workspace**
-The single folder where a workflow keeps its contracts, the `off_contract/` register, the supporting documents under `docs/`, tickets and handoffs, together with a README explaining the flow, the formats and the configuration. Its location, and that of the tests folder, are always chosen at setup.
+The single folder where a workflow keeps its contracts, the `off_contract/` register, the supporting documents under `docs/`, tickets and stages, together with a README explaining the flow, the formats and the configuration. Its location, and that of the tests folder, are always chosen at setup.
 **Contract graph**
 All contracts of a project, in one flat folder, linked as a directed acyclic graph by two header fields written on both sides of every edge: `implements` (the parent contracts, none on a root) and `enforces` (the child contracts, or for a leaf the files). A contract can have several parents, so a shared requirement (security, quality) is written once as its own contract. A contract's ID is its file name without `.md` (e.g. `auth_session`).
 **Root**

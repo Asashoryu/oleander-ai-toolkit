@@ -154,7 +154,9 @@ def handler(gate, projects, herd, links, far):
                 gate.where(self.headers)
                 if bare == "/api/hub":
                     return self.answer(200, {"hub": 1})
-                gate.require(self.headers)
+                site = bare.split("/")[1:4:2] == ["p", "site"] and bare.count("/") > 4  # a project's page: its key is the permit
+                if not site:
+                    gate.require(self.headers)
                 self.own(bare)
                 if bare.startswith("/m/"):
                     match = remote.PATH.fullmatch(self.path)

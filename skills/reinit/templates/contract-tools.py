@@ -20,7 +20,7 @@ Commands
     scope add|clear|list          the contracts and files touched in this flow (scope.txt)
     summary                       the state of the flow in a few lines
     export [--out FILE]           the graph, clauses, links between clauses and tickets as JSON (reads only)
-    handoff                       write the handoff file
+    stage                         the stages of the work: new, brief, begin, did, progress, end, edit, lock, unlock, changes, list, check, show, migrate
     quote C#K | quote --all C     print the exact text of a clause (or of all of a contract) as a quote
     find WORDS...                 search contracts and tickets, results printed as quotes
     which-contracts PATH... | --changed   the contracts that govern a file, as quotes (exit 3: off contract)
@@ -39,11 +39,12 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-VERSION = 34  # raise it whenever this tool or the README format changes
+VERSION = 39  # raise it whenever this tool or the README format changes
 TYPES = {"unit", "interface", "integration", "end-to-end", "script", "ai-check", "covered-by"}
 SCRIPT_TYPES_NOT = {"ai-check", "covered-by"}
 SECTIONS = ["Purpose", "View", "Clauses", "Verification", "Notes"]
@@ -825,19 +826,67 @@ def today():
     return datetime.now().strftime("%Y-%m-%d")
 
 
-def entry_text(e):
+OFF_NEW_SECTIONS = ["Risk", "Scope", "Todo", "Outcome"]  # between Description and Log, each only when it has something to say
+REL_LINK = re.compile(r"\[([^\]]+)\]\((?:\.\./|\./)[^)]*\)")
+
+
+def unlink(text):
+    """A text without the relative links the tool writes (the file keeps the links, the entry the plain words)."""
+    return REL_LINK.sub(r"\1", text or "")
+
+
+def link_text(ctx, text, frm):
+    """A text with every `contract` or `contract#clause` and every path of an existing file written as a relative markdown link from the folder
+    `frm`. Idempotent: what is already a link is left."""
+    ids = set(ctx.contract_ids())
+
+    def one(m):
+        before, tok = m.group(1), m.group(2)
+        cid = tok.split("#")[0]
+        if cid in ids:
+            return f"{before}[{tok}]({link_to(ctx, ctx.cpath(cid), frm)})"
+        if ("/" in tok or "." in tok) and (ctx.root / tok.rstrip(".,;:")).exists():
+            clean = tok.rstrip(".,;:")
+            return f"{before}[{clean}]({link_to(ctx, ctx.root / clean, frm)})" + tok[len(clean):]
+        return m.group(0)
+    return re.sub(r"(^|[\s(,])((?:[A-Za-z0-9_./-]+)(?:#[a-z0-9_]+)?[.,;:]?)(?=$|[\s),])", lambda m: one(m) if not m.group(2).startswith("[") else m.group(0), text or "", flags=re.M)
+
+
+def entry_text(ctx, e):
+    frm = off_dir(ctx)
+    created = (e["created"] or "").replace(" ", "T")
+    created = created + "T00:00" if re.match(r"^\d{4}-\d\d-\d\d$", created) else created
     head = ["---", f"name: {e['name']}", f"type: {e['kind']}", f"status: {e['status']}"]
     if e["status"] == "closed":
         head.append(f"resolution: {e['resolution']}")
-    head += [f"scope: {e['scope'] or '-'}", f"created: {e['created']}", "---"]
-    log = "\n".join(e["log"]) or "-"
-    return ("\n".join(head) + f"\n\n# {e['name']}\n\n## Description\n{e['decision']}\n\n## Risk\n{e['risk'] or '-'}\n\n"
-            f"## Done\n{e.get('done') or '-'}\n\n## Todo\n{e.get('todo') or '-'}\n\n## Log\n{log}\n")
+    head += [f"created: {created}", "---"]
+    lk = lambda t: link_text(ctx, t, frm)
+    out = ["\n".join(head), "", f"# {e['name'].replace('_', ' ')}", "", "## Description", lk(e["decision"])]
+    if e["risk"]:
+        out += ["", "## Risk", lk(e["risk"])]
+    tokens = paths_of_scope(e["scope"])
+    if tokens:
+        out += ["", "## Scope"] + [f"- {lk(t)}" for t in tokens]
+    if e.get("todo"):
+        out += ["", "## Todo", lk(e["todo"])]
+    if e["status"] == "closed" and e.get("outcome"):
+        out += ["", "## Outcome", lk(e["outcome"])]
+    log = list(e["log"])
+    for line in (e.get("done") or "").splitlines():  # the Done of the first versions: now events of the log
+        m = re.match(r"^- (\d{4}-\d\d-\d\d)(?:T\d\d:\d\d)? · (.*)$", line.strip())
+        if m and not m.group(2).startswith("closed "):
+            log.append(f"- {m.group(1)}T00:00 · contract-tools · done · {m.group(2)}")
+    log = [re.sub(r"^- (\d{4}-\d\d-\d\d) (\d\d:\d\d)", r"- \1T\2", l) for l in log]
+    log = [re.sub(r"^- (\d{4}-\d\d-\d\d) · ", r"- \1T00:00 · ", l) for l in log]
+    log = [re.sub(r" · closed (completed|not_planned|superseded|obsolete)( · |$)", lambda m: f" · closed · {m.group(1)}" + (" · " if m.group(2) != "" and m.group(2).strip() else ""), l) for l in log]
+    log.sort(key=lambda l: l[2:18])
+    out += ["", "## Log"] + (log or ["- none"])
+    return "\n".join(out) + "\n"
 
 
 def write_entry(ctx, e):
     off_dir(ctx).mkdir(parents=True, exist_ok=True)
-    off_file(ctx, e["name"]).write_text(entry_text(e), encoding="utf-8")
+    off_file(ctx, e["name"]).write_text(entry_text(ctx, e), encoding="utf-8")
 
 
 def log_entry(e, event, note=""):
@@ -846,7 +895,7 @@ def log_entry(e, event, note=""):
 
 def new_entry(name, kind, status, decision, risk, scope):
     e = {"name": name, "kind": kind, "status": status, "resolution": "", "decision": decision, "risk": risk or "",
-         "scope": scope or "-", "created": now().replace("T", " "), "log": [], "done": "", "todo": ""}
+         "scope": scope or "-", "created": now(), "log": [], "done": "", "todo": "", "outcome": ""}
     e["added"] = e["created"][:10]
     log_entry(e, "created", f"{kind}, {status}")
     return e
@@ -919,22 +968,33 @@ def read_off_all(ctx):
         if status != "closed" and res:
             err("only a closed entry has a `resolution`")
         created = fm.get("created") or ""
-        if not re.match(r"^\d{4}-\d\d-\d\d( \d\d:\d\d)?$", created):
-            err(f"`created` must be YYYY-MM-DD HH:MM; found `{created}`")
+        if not re.match(r"^\d{4}-\d\d-\d\d(?:[ T]\d\d:\d\d)?$", created):
+            err(f"`created` must be YYYY-MM-DDTHH:MM; found `{created}`")
+        created = created.replace(" ", "T") + ("T00:00" if re.match(r"^\d{4}-\d\d-\d\d$", created) else "")
         titles = [s for s, _ in sections(body)]
-        if titles not in (OFF_SECTIONS, OFF_SECTIONS_OLD):
-            err(f"sections must be {', '.join(OFF_SECTIONS)} in this order; found: {', '.join(titles) or 'none'}")
-        secs = dict(sections(body))
+        middle = titles[1:-1]
+        new_form = titles[:1] == ["Description"] and titles[-1:] == ["Log"] and all(t in OFF_NEW_SECTIONS for t in middle) \
+            and middle == [t for t in OFF_NEW_SECTIONS if t in middle]
+        if titles not in (OFF_SECTIONS, OFF_SECTIONS_OLD) and not new_form:
+            err(f"sections are Description, then Risk, Scope, Todo, Outcome when they have something to say, then Log; found: {', '.join(titles) or 'none'}")
+        secs = {k: unlink(v) for k, v in sections(body)}
         desc, risk = secs.get("Description", "").strip(), secs.get("Risk", "").strip()
         risk = "" if risk == "-" else risk
         done, todo = secs.get("Done", "").strip(), secs.get("Todo", "").strip()
         done, todo = ("" if done == "-" else done), ("" if todo == "-" else todo)
+        outcome = secs.get("Outcome", "").strip()
         if not desc:
             err("no Description")
         if status == "open" and not risk:
             err("an open entry needs a Risk (why code and contracts drift)")
         log = [l.rstrip() for l in secs.get("Log", "").splitlines() if l.strip().startswith("- ")]
-        scope = fm.get("scope") or "-"
+        if "Scope" in secs:
+            scope = ", ".join(re.sub(r"^- ", "", l.strip()) for l in secs["Scope"].splitlines() if l.strip().startswith("- ")) or "-"
+        else:
+            scope = fm.get("scope") or "-"
+        if status == "closed" and not outcome:  # the first versions: the note of the closing line of the log
+            last = next((l for l in reversed(log) if " · closed " in l or " · closed · " in l), "")
+            outcome = "Closed " + last.split(" · closed ", 1)[1].replace(" · ", ": ", 1) if " · closed " in last else ""
         if kind == "uncontracted" and status != "closed":
             if scope == "-":
                 err("an uncontracted entry has a `scope`: the file or folder no contract enforces")
@@ -942,7 +1002,7 @@ def read_off_all(ctx):
                 if ("/" in token or "." in token) and not (ctx.root / token).exists():
                     err(f"names a path that does not exist: {token}")
         entries.append({"name": name, "kind": kind, "status": status, "resolution": res, "decision": desc, "risk": risk,
-                        "scope": scope, "created": created, "added": created[:10], "log": log, "done": done, "todo": todo})
+                        "scope": scope, "created": created, "added": created[:10], "log": log, "done": done, "todo": todo, "outcome": outcome})
     return entries, errors
 
 
@@ -1364,6 +1424,7 @@ def run_lint(ctx, quiet=False):
         write_links(ctx, fms, level)
     entries = lint_off(ctx, ids, fms, errors)
     lint_docs(ctx, ids, fms, errors)
+    lint_stages(ctx, ids, fms, errors)
     lint_tickets(ctx, fms, ids, errors)
     errors += check_quotes(ctx, quote_files(ctx))
     lint_root(ctx, fms, errors)
@@ -1670,6 +1731,17 @@ def cmd_outside(ctx, a):
     if c == "migrate":
         migrate_off(ctx)
         return 1 if run_lint(ctx)[0] else 0
+    if c == "upgrade":  # every entry rewritten in the current format (links, Scope, Outcome, one kind of date); the content is the same
+        entries, errors = read_off_all(ctx)
+        if errors:
+            for e in errors:
+                print("FAIL", e)
+            return 1
+        for e in entries:
+            write_entry(ctx, e)
+        write_index(ctx)
+        print(f"{len(entries)} entries rewritten in the current format")
+        return 1 if run_lint(ctx)[0] else 0
     entries, errors = read_off_all(ctx)
     if errors:
         for e in errors:
@@ -1704,7 +1776,7 @@ def cmd_outside(ctx, a):
             sys.exit("--risk is required for an open entry: why code and contracts drift (a draft needs none)")
         e = new_entry(a.name, a.kind, status, clean_cell(a.decision, "description"), clean_cell(a.risk, "risk"), clean_cell(a.scope, "scope"))
         if a.done:
-            e["done"] = f"- {today()} · {clean_cell(a.done, 'done')}"
+            log_entry(e, "done", clean_cell(a.done, "done"))
         e["todo"] = clean_cell(a.todo, "todo") or ""
         write_entry(ctx, e)
         write_index(ctx)
@@ -1724,7 +1796,7 @@ def cmd_outside(ctx, a):
                 changes.append(f"{label} changed")
                 e[key] = value
         if a.done:
-            e["done"] = (e["done"] + "\n" if e["done"] else "") + f"- {today()} · {clean_cell(a.done, 'done')}"
+            log_entry(e, "done", clean_cell(a.done, "done"))
             changes.append("done added")
         if a.todo is not None and (clean_cell(a.todo, "todo") or "") != e["todo"]:
             e["todo"] = clean_cell(a.todo, "todo") or ""
@@ -1746,15 +1818,15 @@ def cmd_outside(ctx, a):
         note = clean_cell(a.note, "note")
         if not note:
             sys.exit("--note says where it went (the contract that encodes it, or why it is not planned)")
-        log_entry(e, f"closed {a.resolution}", note)
-        e["done"] = (e["done"] + "\n" if e["done"] else "") + f"- {today()} · closed {a.resolution}: {note}"
+        log_entry(e, "closed", f"{a.resolution}: {note}")
+        e["outcome"] = f"Closed {a.resolution}: {note}"
         e["todo"] = ""
         e["status"], e["resolution"] = "closed", a.resolution
     elif c == "reopen":
         if e["status"] != "closed":
             sys.exit(f"{a.name} is not closed")
         log_entry(e, "reopened", clean_cell(a.note, "note") or "")
-        e["status"], e["resolution"] = "open", ""
+        e["status"], e["resolution"], e["outcome"] = "open", "", ""
     elif c == "remove":
         off_file(ctx, a.name).unlink()
         write_index(ctx)
@@ -2174,7 +2246,7 @@ def cmd_contract(ctx, a):
     return finish(ctx)
 
 
-# --------------------------------------------------------------------------- scope, summary, handoff
+# --------------------------------------------------------------------------- scope, summary
 
 def scope_items(ctx):
     f = ctx.ws / "scope.txt"
@@ -2221,6 +2293,11 @@ def cmd_summary(ctx, a):
     allo, _ = read_off_all(ctx)
     count = {s: len([e for e in allo if e["status"] == s]) for s in OFF_STATUSES}
     print(f"Off contract: open {count['open']}, draft {count['draft']}, closed {count['closed']}" + ("" if not count["open"] else " · the project is not stable while an entry is open"))
+    stages, _ = read_stages(ctx)
+    todo = [s for s in stages if s["status"] in ("planned", "building", "incomplete")]
+    if todo:
+        count = {k: sum(1 for s in todo if s["status"] == k) for k in ("building", "planned", "incomplete")}
+        print(f"Stages: building {count['building']}, planned {count['planned']}, incomplete {count['incomplete']} (`stage list`, `stage check`)")
     docs, doc_counts = docs_summary(ctx)
     print(f"Docs: {docs} (draft {doc_counts['draft']}, final {doc_counts['final']}, superseded {doc_counts['superseded']})")
     orphans = [c for c, fm in fms.items() if fm.get("root") != "yes" and not fm.get("implements")]
@@ -2233,54 +2310,695 @@ def cmd_summary(ctx, a):
     return 0
 
 
-def cmd_handoff(ctx, a):
-    d = ctx.ws / "handoff"
-    d.mkdir(parents=True, exist_ok=True)
-    tix = tickets_by(ctx)
+# --------------------------------------------------------------------------- stages
 
-    def tl(pred):
-        rows = []
-        for t in tix:
-            if pred(t):
-                where = "flow" if t.get("kind") == "flow" else f"{t['contract']}#{t['clause']}"
-                rows.append(f"- [{t['id']}](../tickets/{t['id']}.md) · {where}")
-        return rows or ["- none"]
+STAGE_DIR = "stages"  # <workspace>/stages/<name>.md: one file per stage of the work; the name is its identity, `created` its order
+STAGE_STATUSES = ["planned", "building", "complete", "incomplete", "abandoned"]
+STAGE_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+STAMP = r"\d{4}-\d\d-\d\dT\d\d:\d\d"
+OPERATION = re.compile(rf"^- ({STAMP})(?: · s(\d+))? · (.+?)(?: → (.*))?$")  # an operation: what was done, written as it was done
+LEGACY = re.compile(r"^\d{4}-\d\d-\d\d-\d{4}$")  # a handoff of the first versions, moved into stages/: kept as it is, outside the standard
+GIT_ID = {"GIT_AUTHOR_NAME": "contract-flow", "GIT_AUTHOR_EMAIL": "contract-flow@localhost",
+          "GIT_COMMITTER_NAME": "contract-flow", "GIT_COMMITTER_EMAIL": "contract-flow@localhost"}
 
-    since = a.since
-    if not since:  # the session starts where the last handoff was written
-        last = sorted(d.glob("[0-9]*.md"))
-        m = re.match(r"^(\d{4}-\d\d-\d\d)-(\d\d)(\d\d)$", last[-1].stem) if last else None
-        since = f"{m.group(1)} {m.group(2)}:{m.group(3)}" if m else ""
-    all_entries, _ = read_off_all(ctx)
 
-    def touched(e):  # a line of its Log, or its creation, is not older than the start of the session
-        stamps = [re.sub(r"^- (\d{4}-\d\d-\d\d)[T ](\d\d:\d\d).*$", r"\1 \2", l) for l in e["log"]] + [e["created"]]
-        return any(len(s) >= 16 and s[:16] >= since for s in stamps)
-    mine = [e for e in all_entries if not since or touched(e)]
-    out = [f"# Handoff {now()}", "", "## Stopped at", a.stopped_at + (f" ({a.why})" if a.why else ""), "",
-           "## Session", a.summary or "not written", "", "## Scope"]
-    out += [f"- {x}" for x in scope_items(ctx)] or ["- empty"]
-    out += ["", "## Off contract", "Only the entries touched in this session" + (f" (since {since})" if since else "") + ". What was done and what is left is written in each entry (`Done`, `Todo`), which is the source of truth."]
-    for e in mine:
-        res = f"/{e['resolution']}" if e["resolution"] else ""
-        last_event = re.sub(r"^- \S+ · contract-tools · ", "", e["log"][-1]) if e["log"] else "created"
-        out.append(f"- [`{e['name']}`](../off_contract/O-{e['name']}.md) · {e['kind']} · {e['status']}{res} · {last_event}")
-    if not mine:
-        out.append("- none touched")
-    rest = [e for e in all_entries if e["status"] == "open" and e not in mine]
-    if rest:
-        names = ", ".join("`" + e["name"] + "`" for e in rest)
-        out.append(f"Open and not touched: {names}")
-    out += ["", "## Tickets"]
-    for dname in ("code", "contract", "escalate"):
-        out += [f"**{dname}**"] + tl(lambda t, dname=dname: t["status"] == "open" and t["direction"] == dname)
-    out += ["**rerouted**"] + tl(lambda t: t["status"] == "rerouted")
-    out += ["", "## Decisions", a.decisions or "none", "", "## Next", a.next or "run `summary` and ask", "",
-            "## Suggested skills", a.skills or "contract-flow"]
-    f = d / f"{datetime.now().strftime('%Y-%m-%d-%H%M')}.md"
-    f.write_text("\n".join(out) + "\n", encoding="utf-8")
-    print(f)
+def stage_dir(ctx):
+    return ctx.ws / STAGE_DIR
+
+
+def git_out(ctx, *cmd, env=None):
+    try:
+        return subprocess.run(["git", *cmd], cwd=ctx.root, capture_output=True, text=True, check=True, env=env).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def work_tree(ctx):
+    """The tree of the whole working tree as it is now, new files included and ignored ones left out, made with a
+    temporary index: the repository changes only by an object nothing refers to. "" without git."""
+    if git_out(ctx, "rev-parse", "--git-dir") is None:
+        return ""
+    with tempfile.TemporaryDirectory() as d:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(d) / "index")}
+        if git_out(ctx, "rev-parse", "--verify", "-q", "HEAD") is not None and git_out(ctx, "read-tree", "HEAD", env=env) is None:
+            return ""
+        if git_out(ctx, "add", "-A", env=env) is None:
+            return ""
+        # the workspace is always part of a snapshot, even when .gitignore leaves it out (`docs/*` is common): without it the contracts,
+        # tickets and register entries a stage changes would never show, and `modify contract` could not be checked
+        if ctx.ws.is_dir() and ctx.ws != ctx.root:
+            git_out(ctx, "add", "-A", "-f", "--", rel(ctx.ws, ctx.root), env=env)
+        return (git_out(ctx, "write-tree", env=env) or "").strip()
+
+
+def keep_snapshot(ctx, sid, label):
+    """A commit of the working tree now, kept under `refs/stages/<id>/<label>` (git does not drop it; no branch, no push of it).
+    Its address, or "" without git."""
+    tree = work_tree(ctx)
+    if not tree:
+        return ""
+    parent = (git_out(ctx, "rev-parse", "--verify", "-q", "HEAD") or "").strip()
+    sha = (git_out(ctx, "commit-tree", tree, "-m", f"stage {sid} {label}", *(["-p", parent] if parent else []), env={**os.environ, **GIT_ID}) or "").strip()
+    if sha:
+        git_out(ctx, "update-ref", f"refs/stages/{sid}/{label}", sha)
+    return sha
+
+
+def diff_between(ctx, a, b=None):
+    """{path: created|modified|deleted} from a snapshot to another, or to the working tree now. None when it cannot be told."""
+    b = b or work_tree(ctx)
+    text = git_out(ctx, "diff", "--name-status", "--relative", "-M", a, b) if a and b else None
+    if text is None:
+        return None
+    out = {}
+    for line in text.splitlines():
+        parts = line.split("\t")
+        out[parts[-1]] = {"A": "created", "D": "deleted"}.get(parts[0][0], "modified")
+    return out
+
+
+def session_open(st):
+    return st["sessions"][-1] if st["sessions"] and not st["sessions"][-1]["end"] else None
+
+
+def one_line(text):
+    return re.sub(r"\s+", " ", str(text or "")).strip()
+
+
+def link_to(ctx, target_path, frm):
+    """A markdown link, relative to the folder `frm`, to a path under the project."""
+    return os.path.relpath(Path(target_path), frm).replace(os.sep, "/")
+
+
+def contract_link(ctx, cid, frm=None):
+    return f"[{cid}]({link_to(ctx, ctx.cpath(cid), frm or stage_dir(ctx))})"
+
+
+def stage_text(ctx, st):
+    """The file of a stage, written whole each time: front matter, a summary, the goals and how far each is, the contracts and their locks, and the
+    log (the one history: sessions and steps are lines of it)."""
+    out = ["---", f"name: {st['name']}", f"status: {st['status']}", f"created: {st['created']}", f"started: {st['started']}", f"ended: {st['ended']}",
+           f"related: [{', '.join(st['related'])}]"]
+    if st["reason"]:
+        out.append(f"reason: {st['reason']}")
+    out += ["---", "", f"# {st['name'].replace('_', ' ').replace('-', ' ')}", "", "## Summary", st["summary"] or "not written", "", "## Goals",
+            "| # | Goal | How far |", "|---|---|---|"]
+    out += [f"| {i} | {g['text']} | {g['progress'] or 'not started'} |" for i, g in enumerate(st["goals"], 1)]
+    out += ["", "## Contracts", "| Contract | Lock |", "|---|---|"]
+    ended = st["status"] in ("complete", "incomplete", "abandoned")
+    out += [f"| {contract_link(ctx, c)} | " + (f"held since {st['locks'][c]}" if c in st["locks"] else "released" if ended else "not yet taken") + " |" for c in st["contracts"]]
+    if not st["contracts"]:
+        out += ["| none | - |"]
+    out += ["", "## Log"] + [f"- {e['time']} · {e['actor']} · {e['event']}" + (f" · {e['detail']}" if e["detail"] else "") for e in st["log"]]
+    return "\n".join(out) + "\n"
+
+
+LOG_LINE = re.compile(rf"^- ({STAMP}) · ([^·]+?) · ([a-z_]+)(?: · (.*))?$")
+
+
+def log_add(st, event, detail="", actor="agent"):
+    st["log"].append({"time": now(), "actor": actor, "event": event, "detail": one_line(detail)})
+    derive_stage(st)
+
+
+def derive_stage(st):
+    """The sessions and the steps of a stage, read from its log (and the snapshots kept beside it)."""
+    sessions, steps, cur = [], [], None
+    for e in st["log"]:
+        ev, detail = e["event"], e["detail"]
+        if ev == "session_began":
+            n, _, note = detail.partition(" · ")
+            cur = {"n": int(n) if n.isdigit() else len(sessions) + 1, "start": e["time"], "end": "", "note": note, "contribution": "", "snap_start": "", "snap_end": ""}
+            sessions.append(cur)
+        elif ev == "session_ended" and cur:
+            _, _, rest = detail.partition(" · ")
+            cur["end"], cur["contribution"] = e["time"], rest
+            cur = None if cur["end"] else cur
+        elif ev == "step":
+            text, _, result = detail.partition(" → ")
+            steps.append({"time": e["time"], "session": cur["n"] if cur and not cur["end"] else 0, "text": text, "result": result})
+    for ses in sessions:
+        ses["snap_start"] = st["snap"].get(str(ses["n"]), {}).get("start", "")
+        ses["snap_end"] = st["snap"].get(str(ses["n"]), {}).get("end", "")
+    st["sessions"], st["steps"] = sessions, steps
+
+
+def snap_file(ctx, name):
+    return stage_dir(ctx) / ".snapshots" / f"{name}.json"
+
+
+def read_snaps(ctx, name):
+    try:
+        return json.loads(snap_file(ctx, name).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def lock_dir(ctx):
+    return stage_dir(ctx) / ".locks"
+
+
+def read_locks(ctx):
+    """{contract: (stage, since)} from the lock files."""
+    out = {}
+    for f in sorted(lock_dir(ctx).glob("*")) if lock_dir(ctx).is_dir() else []:
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+            out[f.name] = (str(d.get("stage", "")), str(d.get("since", "")))
+        except (OSError, ValueError):
+            out[f.name] = ("", "")
+    return out
+
+
+def take_lock(ctx, contract, stage):
+    """Takes the lock on a contract for a stage, atomically; (True, "") or (False, the stage that holds it). A lock whose stage is no longer
+    being built is free and is replaced."""
+    lock_dir(ctx).mkdir(parents=True, exist_ok=True)
+    f = lock_dir(ctx) / contract
+    for _ in range(2):
+        try:
+            fd = os.open(f, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            holder, _since = read_locks(ctx).get(contract, ("", ""))
+            if holder == stage:
+                return True, ""
+            by = {s["name"]: s for s in read_stages(ctx)[0]}
+            if holder in by and by[holder]["status"] == "building":
+                return False, holder
+            try:
+                f.unlink()  # a stale lock: its stage ended
+            except OSError:
+                pass
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as h:
+            json.dump({"stage": stage, "since": now()}, h)
+        return True, ""
+    return False, "?"
+
+
+def drop_locks(ctx, stage, only=None):
+    for c, (holder, _since) in read_locks(ctx).items():
+        if holder == stage and (only is None or c in only):
+            try:
+                (lock_dir(ctx) / c).unlink()
+            except OSError:
+                pass
+
+
+def stage_table_rows(text):
+    """The data rows of the first markdown table of a section, as lists of cells."""
+    rows = [[c.strip() for c in l.strip().strip("|").split("|")] for l in text.splitlines() if l.strip().startswith("|")]
+    return [r for r in rows[2:]] if len(rows) > 2 else []
+
+
+def read_stages(ctx):
+    """(stages, errors): every file of `stages/`."""
+    d, stages, errors = stage_dir(ctx), [], []
+    locks = read_locks(ctx)
+    for f in sorted(d.glob("*.md")) if d.is_dir() else []:
+        if LEGACY.match(f.stem):
+            continue
+        label = rel(f, ctx.root)
+        fm, body = front_matter(f.read_text(encoding="utf-8"))
+        if fm is None:
+            errors.append(f"{label}: a stage starts with a front matter block")
+            continue
+        name = str(fm.get("name", ""))
+        titles = [t for t, _ in sections(body)]
+        if "id" in fm or any(t in titles for t in ("Objectives", "Operations", "Steps", "Sessions", "Locks")):
+            errors.append(f"{label}: this is the stage format of an older version: rewrite it as Summary, Goals, Contracts and Log (`stage upgrade`)")
+            continue
+        if not STAGE_NAME.match(name) or f.stem != name:
+            errors.append(f"{label}: `name` (lowercase letters, digits, `-` or `_`) must be the file name `<name>.md`")
+        if fm.get("status") not in STAGE_STATUSES:
+            errors.append(f"{label}: `status` is one of {', '.join(STAGE_STATUSES)}")
+        if titles != ["Summary", "Goals", "Contracts", "Log"]:
+            errors.append(f"{label}: the sections are Summary, Goals, Contracts, Log in this order; found: {', '.join(titles) or 'none'}")
+        secs = dict(sections(body))
+        goals = [{"text": r[1], "progress": "" if r[2] == "not started" else r[2]} for r in stage_table_rows(secs.get("Goals", "")) if len(r) >= 3]
+        if not goals:
+            errors.append(f"{label}: the Goals table lists at least one goal")
+        contracts = []
+        for r in stage_table_rows(secs.get("Contracts", "")):
+            m = re.match(r"^\[([^\]]+)\]\(", r[0]) if r else None
+            if m:
+                contracts.append(m.group(1))
+        log = []
+        for l in secs.get("Log", "").splitlines():
+            m = LOG_LINE.match(l.strip())
+            if m:
+                log.append({"time": m.group(1), "actor": m.group(2).strip(), "event": m.group(3), "detail": (m.group(4) or "").strip()})
+            elif l.strip().startswith("- "):
+                errors.append(f"{label}: a log line is `- time · actor · event · detail`: {l.strip()[:60]}")
+        summary = secs.get("Summary", "").strip()
+        st = {"id": name, "name": name, "status": fm.get("status", "planned"), "created": str(fm.get("created", "") or ""),
+              "started": str(fm.get("started", "") or ""), "ended": str(fm.get("ended", "") or ""),
+              "related": fm.get("related") if isinstance(fm.get("related"), list) else [], "reason": str(fm.get("reason", "") or ""),
+              "summary": "" if summary == "not written" else summary, "goals": goals, "contracts": contracts, "log": log,
+              "locks": {c: since for c, (holder, since) in locks.items() if holder == name}, "snap": read_snaps(ctx, name), "path": f}
+        derive_stage(st)
+        n = [x["n"] for x in st["sessions"]]
+        if n != list(range(1, len(n) + 1)):
+            errors.append(f"{label}: the sessions are numbered 1, 2, 3... in order")
+        stages.append(st)
+    return sorted(stages, key=lambda s: (str(s["created"]), s["name"])), errors
+
+
+def changes_lines(ctx, found, ground=None):
+    """The lines of a list of changes from {path: created|modified|deleted}, grouped by what they are; `ground` (a function of the path) tells
+    which are in the stage's own ground, the rest being listed apart."""
+    if found is None:
+        return ["- not listed: the project has no git, or there was no snapshot"]
+    groups = {"contracts": [], "tickets": [], "register": [], "files": []}
+    base, tix, off, ws = rel(ctx.base, ctx.root) + "/", rel(ctx.tix, ctx.root) + "/", rel(off_dir(ctx), ctx.root) + "/", rel(ctx.ws, ctx.root) + "/"
+    elsewhere = []
+    for path, kind in sorted(found.items()):
+        if path.endswith("INDEX.md") or path.startswith(ws + STAGE_DIR + "/") or path == rel(ctx.ws / "scope.txt", ctx.root):
+            continue
+        if ground and not ground(path):
+            elsewhere.append(f"{kind} `{path}`")
+            continue
+        key = "contracts" if path.startswith(base) else "tickets" if path.startswith(tix) else "register" if path.startswith(off) else "files"
+        groups[key].append(f"{kind} `{path if key == 'files' else Path(path).stem}`")
+    titles = {"contracts": "Contracts", "tickets": "Tickets", "register": "Off contract", "files": "Files"}
+    out = [f"- **{titles[k]}**: " + ", ".join(v) for k, v in groups.items() if v]
+    if elsewhere:
+        out.append("- **Outside the stage's contracts (maybe another stage's or none)**: " + ", ".join(elsewhere))
+    return out or ["- nothing changed"]
+
+
+def stage_changes(ctx, st):
+    """{path: kind} of everything the stage's sessions changed so far (first start to last end, or to now)."""
+    first = next((s["snap_start"] for s in st["sessions"] if s["snap_start"]), "")
+    last = st["sessions"][-1]["snap_end"] if st["sessions"] and st["sessions"][-1]["end"] else None
+    return diff_between(ctx, first, last) if first else None
+
+
+def stage_ground(ctx, fms, st):
+    """A function of a path: whether it is in the ground of the stage (the file of one of its contracts, a ticket of one, or a file that one governs)."""
+    mine = set(st["contracts"])
+    own = {rel(ctx.cpath(c), ctx.root) for c in mine if c in fms}
+
+    def inside(path):
+        if path in own:
+            return True
+        if path.startswith(rel(ctx.tix, ctx.root) + "/"):
+            return True  # a ticket belongs to the work that opened it; tickets are not locked
+        if path.startswith(rel(off_dir(ctx), ctx.root) + "/"):
+            return True
+        return any(c in mine for c in governors(ctx, fms, bare(path)))
+    return inside
+
+
+def save_stage(ctx, st):
+    st["path"].parent.mkdir(parents=True, exist_ok=True)
+    st["path"].write_text(stage_text(ctx, st), encoding="utf-8")
+    if st["snap"]:
+        snap_file(ctx, st["name"]).parent.mkdir(parents=True, exist_ok=True)
+        snap_file(ctx, st["name"]).write_text(json.dumps(st["snap"], indent=1) + "\n", encoding="utf-8")
+
+
+def stage_contracts(ctx, fms, wanted, files):
+    """(the contracts a stage works on, notes): those named, and those that govern the files named, except the root one (it governs every
+    file: a lock on it would stop everything)."""
+    out, notes = list(dict.fromkeys(wanted)), []
+    for f in files:
+        gov = [c for c in governors(ctx, fms, bare(f)) if fms[c].get("root") != "yes"]
+        if not gov:
+            notes.append(f"`{f}` is governed by no contract besides the root one: nothing protects it")
+        out += [c for c in gov if c not in out]
+    return out, notes
+
+
+def stage_conflicts(ctx, fms, stages):
+    """[(a, b, contract)] among the stages still to be worked (planned or building) that name the same contract. A building stage holds the
+    lock, so a stage that is begun after it is refused; two planned ones can begin one after the other."""
+    live = [s for s in stages if s["status"] in ("planned", "building")]
+    return [(p["name"], q["name"], c) for i, p in enumerate(live) for q in live[i + 1:] for c in sorted(set(p["contracts"]) & set(q["contracts"]))]
+
+
+def lint_stages(ctx, ids, fms, errors):
+    stages, found = read_stages(ctx)
+    errors += found
+    old = ctx.ws / "handoff"
+    if old.is_dir() and any(old.glob("*.md")):
+        errors.append(f"{rel(old, ctx.root)}/ holds handoffs: they live in {STAGE_DIR}/ now (`stage migrate` moves them)")
+    by = {s["name"]: s for s in stages}
+    for s in stages:
+        label = rel(s["path"], ctx.root)
+        errors += [f"{label}: `contracts` names `{c}`, which is not a contract" for c in s["contracts"] if c not in ids]
+        errors += [f"{label}: `related` names `{x}`, which is not a stage" for x in s["related"] if x not in by]
+        if s["status"] == "abandoned" and not s["reason"]:
+            errors.append(f"{label}: an abandoned stage says why (`reason:`)")
+        if s["status"] != "planned" and not s["started"]:
+            errors.append(f"{label}: a stage that began has a `started` time")
+        if s["status"] in ("complete", "incomplete", "abandoned") and not s["ended"]:
+            errors.append(f"{label}: an ended stage has an `ended` time")
+        if s["status"] != "building" and s["locks"]:
+            errors.append(f"{label}: the stage is {s['status']} but holds locks ({', '.join(s['locks'])}): `stage unlock {s['name']}`")
+        if any(not x["end"] for x in s["sessions"][:-1]):
+            errors.append(f"{label}: only the last session can be open")
+    for c, (holder, _since) in read_locks(ctx).items():
+        if holder not in by:
+            errors.append(f"{rel(lock_dir(ctx), ctx.root)}/{c}: the lock is held by `{holder}`, which is not a stage: delete the file")
+
+
+def guard(ctx, a):
+    """Before a command writes a contract: refuses if a stage other than the caller's holds its lock. The caller's stage is named in the
+    environment variable CONTRACT_STAGE (set it to the stage the session works on)."""
+    locks = read_locks(ctx)
+    if not locks:
+        return
+    cmd, mine = a.cmd, os.environ.get("CONTRACT_STAGE", "")
+    names = []
+    for key in ("contract", "id", "old", "parent", "child"):
+        v = getattr(a, key, None)
+        if isinstance(v, str) and (cmd != "ticket" or getattr(a, "tcmd", "") == "new") and (cmd != "contract" or key in ("id", "old")):
+            names.append(v)
+    by = {s["name"]: s for s in read_stages(ctx)[0]}
+    for c in names:
+        holder, since = locks.get(c, ("", ""))
+        if holder and holder != mine and holder in by and by[holder]["status"] == "building":
+            sys.exit(f"the contract `{c}` is locked by the stage `{holder}` (since {since}). If this session works on that stage, set CONTRACT_STAGE={holder}; "
+                     f"if that stage is over, `stage unlock {holder}`; else wait or work on another contract.")
+
+
+STAGE_VERBS = "new, brief, show, list, check, begin, did, progress, edit, lock, unlock, changes, end, migrate"
+
+
+def stage_show_conflicts(ctx, fms, stages, only=None):
+    found = [c for c in stage_conflicts(ctx, fms, stages) if only is None or only in c[:2]]
+    for a, b, c in found:
+        print(f"SHARED   {a} <> {b}: both work on the contract `{c}`: the one begun second is refused while the first is building")
+    return found
+
+
+def upgrade_stage_file(ctx, f):
+    """Rewrites a stage of the previous format (Summary, Goals, Steps, Locks, Sessions) in the current one. None if it is not that format."""
+    fm, body = front_matter(f.read_text(encoding="utf-8"))
+    secs = dict(sections(body)) if fm is not None else {}
+    if fm is None or "id" in fm or not ("Steps" in secs and "Sessions" in secs):
+        return None
+    goals = []
+    for l in secs.get("Goals", "").splitlines():
+        m = re.match(r"^- (.+?)(?: — (.*))?$", l.strip())
+        if m and m.group(1) != "none":
+            goals.append({"text": m.group(1).replace("|", "/"), "progress": (m.group(2) or "").replace("|", "/")})
+    log, snap = [], {}
+    for l in secs.get("Sessions", "").splitlines():
+        m = re.match(rf"^- (\d+) · ({STAMP}) →(?: ({STAMP}))? · (.*?) · (\S+) → (\S+)(?: — (.*))?$", l.strip())
+        if m:
+            n, t0, t1, note, h0, h1, contrib = m.groups()
+            note = "" if note == "-" else note
+            snap[n] = {"start": h0, "end": h1}
+            log.append(((t0, 0), f"- {t0} · agent · session_began · {n}" + (f" · {note}" if note else "")))
+            if t1:
+                log.append(((t1, 2), f"- {t1} · agent · session_ended · {n}" + (f" · {contrib}" if contrib else "")))
+    for l in secs.get("Steps", "").splitlines():
+        m = re.match(rf"^- ({STAMP})(?: · s\d+)? · (.*)$", l.strip())
+        if m and not m.group(2).startswith(("session ", "ended ")):
+            log.append(((m.group(1), 1), f"- {m.group(1)} · agent · step · {m.group(2)}"))
+    if fm.get("ended"):
+        log.append(((str(fm["ended"]), 3), f"- {fm['ended']} · agent · ended · {fm.get('status')}" + (f" · {fm['reason']}" if fm.get("reason") else "")))
+    log.sort(key=lambda x: x[0])
+    locks = read_locks(ctx)
+    contracts = fm.get("contracts") if isinstance(fm.get("contracts"), list) else []
+    st = {"id": fm["name"], "name": fm["name"], "status": fm.get("status", "planned"), "created": str(fm.get("created", "")), "started": str(fm.get("started", "") or ""),
+          "ended": str(fm.get("ended", "") or ""), "related": fm.get("related") if isinstance(fm.get("related"), list) else [], "reason": str(fm.get("reason", "") or ""),
+          "summary": secs.get("Summary", "").strip(), "goals": goals, "contracts": contracts, "snap": snap, "path": f,
+          "locks": {c: since for c, (h, since) in locks.items() if h == fm["name"]}, "log": []}
+    for t, line in log:
+        m = LOG_LINE.match(line)
+        st["log"].append({"time": m.group(1), "actor": m.group(2).strip(), "event": m.group(3), "detail": (m.group(4) or "").strip()})
+    derive_stage(st)
+    save_stage(ctx, st)
+    return st
+
+
+def cmd_stage(ctx, a):
+    _, fms, _ = load_all(ctx)
+    stages, errors = read_stages(ctx)
+    by = {s["name"]: s for s in stages}
+    if a.scmd == "migrate":  # the handoffs of the first versions live in stages/ now, as they are
+        old = ctx.ws / "handoff"
+        files = sorted(old.glob("*.md")) if old.is_dir() else []
+        if not files:
+            print("no handoff folder to move")
+            return 0
+        stage_dir(ctx).mkdir(parents=True, exist_ok=True)
+        moved = 0
+        for f in files:
+            if (stage_dir(ctx) / f.name).exists():
+                print(f"{f.name}: already in stages/, left in place")
+                continue
+            f.rename(stage_dir(ctx) / f.name)
+            moved += 1
+        try:
+            old.rmdir()
+        except OSError:
+            print("handoff/ still holds files that are not handoffs: left in place")
+        print(f"{moved} handoff files moved into {rel(stage_dir(ctx), ctx.root)}/ (they need not follow the stage format)")
+        return 0
+    if a.scmd == "upgrade":
+        done = 0
+        for f in sorted(stage_dir(ctx).glob("*.md")) if stage_dir(ctx).is_dir() else []:
+            if not LEGACY.match(f.stem) and upgrade_stage_file(ctx, f):
+                done += 1
+                print(f"{f.name}: rewritten in the current format")
+        print(f"{done} stages upgraded" + ("" if done else " (a stage of the very first versions, with `id:` or Objectives, is rewritten by hand: `stage new`)"))
+        return 0
+    if a.scmd == "list":
+        shown = [s for s in stages if a.all or s["status"] in ("planned", "building", "incomplete")]
+        for n, s in enumerate(stages, 1):
+            if s not in shown:
+                continue
+            span = f"  {s['started'] or '-'} → {s['ended'] or '-'}" if s["started"] else ""
+            print(f"{n:>2}  {s['name']}  {s['status']}  {len(s['goals'])} goals, {len(s['steps'])} steps{span}"
+                  + (f"  locks: {', '.join(s['locks'])}" if s["locks"] else "") + (f"  (related: {', '.join(s['related'])})" if s["related"] else ""))
+        if not shown:
+            print("no stages")
+        old = [f for f in (sorted(stage_dir(ctx).glob("*.md")) if stage_dir(ctx).is_dir() else []) if LEGACY.match(f.stem)]
+        if old and a.all:
+            print(f"handoffs of the first versions ({len(old)}): " + ", ".join(f.stem for f in old))
+        return 0
+    if a.scmd == "check":
+        if a.id and a.id not in by:
+            print(f"no stage {a.id}")
+            return 1
+        live = [s for s in stages if s["status"] in ("planned", "building")]
+        print(f"stages to work: {len(live)} ({sum(1 for s in live if s['status'] == 'building')} building)")
+        for c, (holder, since) in read_locks(ctx).items():
+            print(f"LOCK     {c}: {holder} (since {since})")
+        found = stage_show_conflicts(ctx, fms, stages, a.id)
+        bad = {x for c in found for x in c[:2]}
+        free = [s["name"] for s in live if s["name"] not in bad]
+        if len(free) > 1 and not a.id:
+            print("independent (can go side by side): " + ", ".join(free))
+        for e in errors:
+            print("FAIL", e)
+        return 1 if errors else 0
+    if a.scmd == "new":
+        if not STAGE_NAME.match(a.name):
+            print("the name is lowercase letters, digits, `-` or `_`")
+            return 1
+        if a.name in by:
+            print(f"the stage {a.name} exists already")
+            return 1
+        ids = set(ctx.contract_ids())
+        bad = [f"`{c}` is not a contract" for c in a.contract or [] if c not in ids] + [f"`{x}` is not a stage" for x in a.related or [] if x not in by]
+        if bad:
+            print("; ".join(bad))
+            return 1
+        contracts, notes = stage_contracts(ctx, fms, a.contract or [], a.file or [])
+        st = {"id": a.name, "name": a.name, "status": "planned", "created": now(), "started": "", "ended": "", "related": a.related or [], "contracts": contracts,
+              "reason": "", "summary": a.summary, "goals": [{"text": one_line(g).replace("|", "/"), "progress": ""} for g in a.goal],
+              "log": [], "snap": {}, "locks": {}, "path": stage_dir(ctx) / f"{a.name}.md"}
+        log_add(st, "created", ", ".join(contracts) if contracts else "")
+        save_stage(ctx, st)
+        stages.append(st)
+        for n in notes:
+            print("NOTE", n)
+        print(f"{a.name}: {st['path']}" + (f" (works on: {', '.join(contracts)})" if contracts else ""))
+        stage_show_conflicts(ctx, fms, stages, a.name)
+        return 0
+    if a.id not in by:
+        print(f"no stage {a.id}: `stage list --all` names them")
+        return 1
+    st = by[a.id]
+
+    def save(event=None, detail=""):
+        if event:
+            log_add(st, event, detail)
+        save_stage(ctx, st)
+
+    def acquire(contracts):
+        """Takes the locks on the contracts; (taken, refused: {contract: holder})."""
+        got, refused = [], {}
+        for c in contracts:
+            ok, holder = take_lock(ctx, c, st["name"])
+            (got.append(c) if ok else refused.__setitem__(c, holder))
+        return got, refused
+
+    def refresh_locks():
+        st["locks"] = {c: since for c, (holder, since) in read_locks(ctx).items() if holder == st["name"]}
+
+    def close_session(ses, note=None, contribution=""):
+        """Ends a session: its snapshot, and its line in the log."""
+        st["snap"].setdefault(str(ses["n"]), {})["end"] = keep_snapshot(ctx, st["name"], f"s{ses['n']}-end")
+        log_add(st, "session_ended", f"{ses['n']} · " + " · ".join(x for x in (note, contribution) if x))
+
+    if a.scmd == "show":
+        print(st["path"].read_text(encoding="utf-8"), end="")
+    elif a.scmd == "brief":  # the short card an agent reads instead of the file
+        print(f"{st['name']} · {st['status']}" + (f" · {st['started']} → {st['ended'] or 'now'}" if st["started"] else "") + (f" · related: {', '.join(st['related'])}" if st["related"] else ""))
+        print("summary: " + (st["summary"].splitlines()[0] if st["summary"] else "-"))
+        for i, g in enumerate(st["goals"], 1):
+            print(f"goal {i}: {g['text']}" + (f" — {g['progress']}" if g["progress"] else " — no progress written"))
+        for x in st["steps"][-5:]:
+            print(f"  step {x['time']}" + (f" s{x['session']}" if x["session"] else "") + f": {x['text']}" + (f" → {x['result']}" if x["result"] else ""))
+        print(f"{len(st['steps'])} steps in all" + (f"; locks: {', '.join(st['locks'])}" if st["locks"] else "; no locks") + (f"; works on: {', '.join(st['contracts'])}" if st["contracts"] else ""))
+        if st["status"] == "building":
+            print(f"set CONTRACT_STAGE={st['name']} when you run contract-tools")
+    elif a.scmd == "edit":
+        what = []
+        if a.summary is not None:
+            st["summary"] = a.summary
+            what.append("summary changed")
+        for g in a.goal or []:
+            st["goals"].append({"text": one_line(g).replace("|", "/"), "progress": ""})
+            what.append(f'+goal "{one_line(g)}"')
+        for n in a.drop_goal or []:
+            if not 1 <= n <= len(st["goals"]):
+                print(f"no goal {n}")
+                return 1
+            what.append(f'-goal {n} "{st["goals"][n - 1]["text"]}"')
+            st["goals"].pop(n - 1)
+        for n in a.drop_step or []:
+            if not 1 <= n <= len(st["steps"]):
+                print(f"no step {n} to remove")
+                return 1
+            hit = [i for i, e in enumerate(st["log"]) if e["event"] == "step"][n - 1]
+            st["log"].pop(hit)
+            derive_stage(st)
+            what.append(f"-step {n}")
+        add, notes = stage_contracts(ctx, fms, a.contract or [], a.file or [])
+        add = [c for c in add if c not in st["contracts"]]
+        bad = [c for c in add if c not in set(ctx.contract_ids())]
+        if bad:
+            print(f"not contracts: {', '.join(bad)}")
+            return 1
+        if st["status"] == "building" and add:
+            got, refused = acquire(add)
+            if refused:
+                print("refused: " + "; ".join(f"`{c}` is held by `{h}`" for c, h in refused.items()))
+                drop_locks(ctx, st["name"], set(got) - set(st["contracts"]))
+                return 1
+        for n in notes:
+            print("NOTE", n)
+        st["contracts"] += add
+        what += [f"+contract {c}" for c in add]
+        for x in a.related or []:
+            if x not in by:
+                print(f"`{x}` is not a stage")
+                return 1
+            if x not in st["related"]:
+                st["related"].append(x)
+                what.append(f"+related {x}")
+        if not what:
+            print("nothing to change")
+            return 1
+        if st["status"] != "planned":
+            cur = session_open(st)
+            print(f"WARNING the stage is {st['status']}" + (f" and session {cur['n']} is working on it" if cur else "") + ": changing it changes what was asked of the work. "
+                  "The change is written in the log" + ("" if st["status"] == "building" else " (a closed stage is altered after the fact)") + ".")
+            refresh_locks()
+            save("edited", "; ".join(what) + (f" — {a.why}" if a.why else ""))
+        else:
+            save()
+        print(st["path"])
+        stage_show_conflicts(ctx, fms, stages, st["name"])
+    elif a.scmd == "begin":
+        if st["status"] in ("complete", "abandoned"):
+            print(f"the stage is {st['status']}: write a new stage with `stage new <name> --related {st['name']}`")
+            return 1
+        got, refused = acquire(st["contracts"])
+        if refused:
+            drop_locks(ctx, st["name"], {c for c in got if not any(c in s["locks"] for s in [st])})
+            print("REFUSED " + "; ".join(f"`{c}` is held by the stage `{h}`" for c, h in refused.items())
+                  + ". Wait for it to end, work on another stage, or (if it is over) `stage unlock <name>`.")
+            return 1
+        prev = session_open(st)
+        if prev:  # the session before did not close: it ends where this one begins
+            print(f"WARNING session {prev['n']} had not ended (started {prev['start']}): it is closed now")
+            close_session(prev, "closed by the next session")
+        n = len(st["sessions"]) + 1
+        st["snap"][str(n)] = {"start": keep_snapshot(ctx, st["name"], f"s{n}-start")}
+        log_add(st, "session_began", f"{n} · {one_line(a.note)}" if a.note else str(n))
+        if not st["started"]:
+            st["started"] = st["sessions"][-1]["start"]
+        st["status"], st["ended"] = "building", ""
+        refresh_locks()
+        save()
+        print(f"{st['name']} is building (session {n})" + (f"; locks: {', '.join(st['locks'])}" if st["locks"] else "; no contract to lock"))
+        print(f"in this session run contract-tools with CONTRACT_STAGE={st['name']} (e.g. CT=\"CONTRACT_STAGE={st['name']} python3 -I <tool>\")")
+        stage_show_conflicts(ctx, fms, stages, st["name"])
+    elif a.scmd == "did":  # a step is written as it is done: what, and what it gave
+        cur = session_open(st)
+        if not cur:
+            print("WARNING no session is open (`stage begin` first): the step is written without a session")
+        log_add(st, "step", one_line(a.text) + (f" → {one_line(a.result)}" if a.result else ""))
+        save()
+        print(f"{st['name']}: {len(st['steps'])} steps")
+    elif a.scmd == "progress":  # how far a goal is, in words
+        found = [i for i, g in enumerate(st["goals"]) if (a.which.isdigit() and i + 1 == int(a.which)) or (not a.which.isdigit() and a.which.lower() in g["text"].lower())]
+        if len(found) != 1:
+            print("name the goal by its number or by words only one has")
+            return 1
+        st["goals"][found[0]]["progress"] = one_line(a.text).replace("|", "/")
+        save("progress", f"goal {found[0] + 1}: {st['goals'][found[0]]['progress']}")
+        print(f"goal {found[0] + 1}: {st['goals'][found[0]]['text']} — {st['goals'][found[0]]['progress']}")
+    elif a.scmd == "lock":
+        add, notes = stage_contracts(ctx, fms, [x for x in a.targets if x in set(ctx.contract_ids())], [x for x in a.targets if x not in set(ctx.contract_ids())])
+        for n in notes:
+            print("NOTE", n)
+        if not add:
+            print("nothing to lock")
+            return 1
+        got, refused = acquire(add)
+        if refused:
+            print("refused: " + "; ".join(f"`{c}` is held by `{h}`" for c, h in refused.items()))
+            drop_locks(ctx, st["name"], set(got) - set(st["contracts"]))
+            return 1
+        st["contracts"] += [c for c in add if c not in st["contracts"]]
+        refresh_locks()
+        save("locked", ", ".join(add))
+        print(f"locks of {st['name']}: {', '.join(st['locks'])}")
+    elif a.scmd == "unlock":
+        drop_locks(ctx, st["name"], set(a.contracts) if a.contracts else None)
+        refresh_locks()
+        save("unlocked", ", ".join(a.contracts) if a.contracts else "all")
+        print(f"locks of {st['name']}: {', '.join(st['locks']) or 'none'}")
+    elif a.scmd == "changes":  # what the stage's sessions changed: computed from the snapshots, not stored
+        found = stage_changes(ctx, st)
+        print("\n".join(changes_lines(ctx, found, stage_ground(ctx, fms, st))))
+    elif a.scmd == "end":
+        if a.status == "abandoned" and not a.reason:
+            print("an abandoned stage says why: --reason")
+            return 1
+        cur = session_open(st)
+        if cur:
+            close_session(cur, contribution=one_line(a.summary))
+        else:
+            print("WARNING no session is open: the stage is closed without a record of the work of a session")
+        st["status"], st["reason"], st["ended"] = a.status, one_line(a.reason).replace(" #", " n."), now()
+        drop_locks(ctx, st["name"])
+        refresh_locks()
+        save("ended", a.status + (f" · {st['reason']}" if st["reason"] else ""))
+        print(f"{st['name']} is {a.status} ({st['started'] or '-'} → {st['ended']}); locks released")
+        if a.status == "incomplete":
+            print("what is left: write how far each goal is (`stage progress`); the next session can `stage begin` it again, or carry it to a new stage with `stage new <name> --related " + st["name"] + "`")
     return 0
+
 
 
 # --------------------------------------------------------------------------- quotes, search, position header
@@ -2330,8 +3048,7 @@ def format_quote(ctx, cid, clause, chat=False):
 def quote_files(ctx):
     files = list(ctx.base.glob("*.md")) if ctx.base.is_dir() else []
     files += ticket_files(ctx)
-    hd = ctx.ws / "handoff"
-    files += sorted(hd.glob("*.md")) if hd.is_dir() else []
+    files += sorted(stage_dir(ctx).glob("*.md")) if stage_dir(ctx).is_dir() else []
     if (ctx.ws / "README.md").exists():
         files.append(ctx.ws / "README.md")
     files += sorted(off_dir(ctx).glob("O-*.md")) if off_dir(ctx).is_dir() else []
@@ -2758,7 +3475,7 @@ def cmd_export(ctx, a):
                         "log": [dict(zip(("time", "actor", "event", "detail"), e)) for e in parse_log(body)[0]],
                         "path": rel(f, ctx.root)})
     out = {"tool": VERSION, "generated": now(), "project": ctx.root.name, "contracts": contracts,
-           "tickets": tickets, "off_contract": [{"name": e["name"], "type": e["kind"], "status": e["status"], "resolution": e["resolution"], "description": e["decision"], "risk": e["risk"], "scope": e["scope"], "created": e["created"], "log": e["log"]} for e in read_off_all(ctx)[0]], "lint_problems": len(errors), "flow": load_flow(ctx)}
+           "tickets": tickets, "off_contract": [{"name": e["name"], "type": e["kind"], "status": e["status"], "resolution": e["resolution"], "description": e["decision"], "risk": e["risk"], "scope": e["scope"], "created": e["created"], "log": e["log"], "path": rel(off_file(ctx, e["name"]), ctx.root)} for e in read_off_all(ctx)[0]], "lint_problems": len(errors), "flow": load_flow(ctx)}
     data = json.dumps(out, ensure_ascii=False, indent=1)
     if a.out:
         Path(a.out).write_text(data + "\n", encoding="utf-8")
@@ -2843,6 +3560,7 @@ def build_parser():
     ol = o.add_parser("list")
     ol.add_argument("--all", action="store_true")
     o.add_parser("migrate")
+    o.add_parser("upgrade")
     o.add_parser("init")
     o.add_parser("sync")
 
@@ -2953,14 +3671,54 @@ def build_parser():
     rp.add_argument("--text", help="the description, in plain and concise language")
     rp.add_argument("--option", action="append", help="a numbered proposal for what to do next; repeat")
     rp.add_argument("--outside", help="an off_contract name: print the descriptive OUT OF CONTRACT reply for it")
-    h = sub.add_parser("handoff")
-    h.add_argument("--stopped-at", required=True)
-    h.add_argument("--why")
-    h.add_argument("--decisions")
-    h.add_argument("--next")
-    h.add_argument("--skills")
-    h.add_argument("--summary", help="a free description of what was done in the session")
-    h.add_argument("--since", help="YYYY-MM-DD HH:MM: the start of the session (default: the last handoff)")
+    sg = sub.add_parser("stage").add_subparsers(dest="scmd", required=True)
+    sn = sg.add_parser("new")
+    sn.add_argument("name")
+    sn.add_argument("--summary", required=True, help="what the stage is and why it exists, in a few lines")
+    sn.add_argument("--goal", action="append", required=True, help="a goal to reach, in outcome words; repeat")
+    sn.add_argument("--contract", action="append", help="a contract the stage works on (its lock is taken at `begin`); repeat")
+    sn.add_argument("--file", action="append", help="a file or folder it works on: the contracts that govern it are the ones locked; repeat")
+    sn.add_argument("--related", action="append", help="a stage it is related to (it solves a part of it, is a part of it, or goes with it); repeat")
+    se = sg.add_parser("edit")
+    se.add_argument("id")
+    se.add_argument("--summary")
+    se.add_argument("--goal", action="append", help="a goal added; repeat")
+    se.add_argument("--drop-goal", type=int, action="append", help="the number of a goal to remove; repeat")
+    se.add_argument("--drop-step", type=int, action="append", help="the number of a wrongly written step to remove; repeat")
+    for flag in ("--contract", "--file", "--related"):
+        se.add_argument(flag, action="append", help="added; repeat")
+    se.add_argument("--why", help="why the stage is changed: written in the step that records the change")
+    sl = sg.add_parser("list")
+    sl.add_argument("--all", action="store_true")
+    sg.add_parser("show").add_argument("id")
+    sg.add_parser("brief").add_argument("id")
+    sg.add_parser("changes").add_argument("id")
+    sg.add_parser("migrate")
+    sg.add_parser("upgrade")
+    sc = sg.add_parser("check")
+    sc.add_argument("id", nargs="?")
+    sb = sg.add_parser("begin")
+    sb.add_argument("id")
+    sb.add_argument("--note", help="which conversation works on it (a name or an id): written in the session's line")
+    sd = sg.add_parser("did")
+    sd.add_argument("id")
+    sd.add_argument("text", help="what was done, in a short sentence")
+    sd.add_argument("--result", help="what it gave, in a line")
+    spg = sg.add_parser("progress")
+    spg.add_argument("id")
+    spg.add_argument("which", help="the number of the goal, or words only it has")
+    spg.add_argument("text", help="how far the goal is, in words")
+    sk = sg.add_parser("lock")
+    sk.add_argument("id")
+    sk.add_argument("targets", nargs="+", help="contracts, or files (the contracts that govern them are locked)")
+    su = sg.add_parser("unlock")
+    su.add_argument("id")
+    su.add_argument("contracts", nargs="*", help="default: every lock the stage holds")
+    sx = sg.add_parser("end")
+    sx.add_argument("id")
+    sx.add_argument("--status", required=True, choices=["complete", "incomplete", "abandoned"], help="the one who closes it says: complete if the goals are reached, incomplete if work is left")
+    sx.add_argument("--summary", help="what THIS session contributed, in a line or two a person can read")
+    sx.add_argument("--reason", help="with abandoned: why")
     return ap
 
 
@@ -2980,9 +3738,11 @@ def main():
             ctx.tests = (root / named[0]).resolve()
     handlers = {"verify": cmd_verify, "ticket": cmd_ticket, "outside": cmd_outside, "doc": cmd_doc, "clause": cmd_clause,
                 "edge": cmd_edge, "files": cmd_files, "folders": cmd_folders, "root": cmd_root, "contract": cmd_contract, "scope": cmd_scope,
-                "summary": cmd_summary, "handoff": cmd_handoff, "quote": cmd_quote, "find": cmd_find,
+                "summary": cmd_summary, "stage": cmd_stage, "quote": cmd_quote, "find": cmd_find,
                 "which-contracts": cmd_which, "check-quotes": cmd_check_quotes, "flow": cmd_flow, "header": cmd_header,
                 "reply": cmd_reply, "export": cmd_export}
+    if (a.cmd in ("clause", "edge", "files", "root", "contract") or (a.cmd == "ticket" and getattr(a, "tcmd", "") == "new")):
+        guard(ctx, a)
     if a.cmd == "lint":
         errors, _, _, _ = run_lint(ctx)
         sys.exit(1 if errors else 0)

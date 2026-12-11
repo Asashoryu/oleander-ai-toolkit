@@ -31,7 +31,7 @@ The page at `http://127.0.0.1:8765/` shows one project at full width. The `☰` 
 
 Each project's page is kept up to date while its contracts change, whoever changes them (a Claude or opencode session in a terminal, an editor, a skill). Once a second it checks the workspace files (contracts, tickets, `flow.json`, `scope.txt`; not handoffs); when one changes it runs the export again and pushes the new data to every open page. It never writes to the workspace (the agent you command can).
 
-On the page, live mode adds: a `LIVE` dot (red when the server is gone); marching ants and a spinning tag with the skill's name around the contract, clause and ticket being worked on (from `flow.json`), in both views; a `modificato ora` mark on what changed in the last 45 seconds; a toast for each change (contract or clause edited, added or removed, ticket opened, ticket log entry, flow started, stepped or stopped, lint count); and an `attività` drawer with the whole list. Clicking a toast or a feed entry jumps to the thing in the current view. Open boxes, scroll and graph focus survive each update.
+On the page, live mode adds: a `LIVE` dot (red when the server is gone); marching ants and a spinning tag with the skill's name around the contract, clause and ticket being worked on (from `flow.json`), in both views; a `modificato ora` mark on what changed in the last 45 seconds; a pulse on the graph from what changed (red when a ticket opens, green when one is resolved). There is no list of changes: the stages (`stages/`) hold the persistent record. Open boxes, scroll and graph focus survive each update.
 
 `--root DIR` points at another project root; `--data FILE` draws an export already written with `contract-tools export --out FILE`. The page needs no server: open the file in a browser. Write it in a scratch folder unless the user names a place; it is a snapshot, rebuild it after the contracts change.
 
@@ -96,6 +96,7 @@ A warm workbench style: cream cards, 2px ink outlines, hard offset shadows, a do
   - *Broken chains*: a clause with an `open` or `rerouted` ticket turns red the covered-by edges up to the roots (solid for `code`, dashed for `contract`/`escalate`), and the clauses above it get `⚠ dipende`.
   - *Focus and reader*: the chain of the clicked clause or card lights up (blue down, tomato up, with dashes flowing along it). `leggi →` on a card, or `leggi nel contratto →` in the box of a clicked clause (the reader opens on that clause), opens a reader: a wide sheet over the darkened graph with the whole contract, drawn as in the boxes, and an index of its sections on the side. Its top row leads to the parent contracts and back to the one read before; links and child contracts open in the reader, leaving the graph as it was. `grafo ◎` closes it and frames the contract being read; `×`, Esc or a click outside close it. While it is open the character's bubble is hidden, unless the chat is open. `albero →` in the reader opens the contract in the tree view; `grafo ◎` on a box comes back. Search results and links open the card, light the clause and frame them.
   - *Motion*: when live data changes, cards slide to their new place, new edges draw themselves in, removed ones fade. The chain of the clause the agent works on (from `flow.json`) flows continuously. Every live event sends a pulse that climbs from the clause to the roots (yellow, red when a ticket opens, green when it is resolved), queued one after another.
+  - *Records in the card*: a stage, a register entry or a ticket opened in the card is drawn under its title as a row of chips (state, resolution, type or direction, dates, contract, related) and its Log as a timeline (`time · event · actor`, the detail below); the tables of Goals and Contracts are drawn as tables.
 - **Search and stats.** The search box finds contracts and clauses by id or text; the strip at the top counts contracts, clauses, links, open tickets and lint problems.
 
 ## Files
@@ -108,13 +109,18 @@ A warm workbench style: cream cards, 2px ink outlines, hard offset shadows, a do
 | `characters.py` | The characters of this computer and the one chosen |
 | `peers.py`, `remote.py` | The linked computers: links and keys, calls, the command log; their projects shown here |
 | `template.html`, `icon.svg` | Page skeleton; the icon of the browser tab, the head drawn on the `AI` button |
-| `refs.py` | what a reference in the chat stands for: contract, `contract#clause`, file, `file:12`; only text files inside the project, never hidden or secret ones (`/ref`, `/refs`) |
+| `refs.py` | what a reference in the chat stands for: contract, `contract#clause`, file, `file:12`; only text files inside the project, never hidden or secret ones (`/ref`, `/refs`); `site()` serves a project's html with its css, scripts and images, for a tab of its own (`/site/<key>/…`: the key in the address is the permit, the page runs sandboxed) |
+| (`live.js`, `renderer.js`) | a relative link (`../uscite/x.md`, `./n.md#sezione`) in a contract or in a file shown by the preview leads from the file it is written in, and opens in the preview; a link counts as a contract only when it names it or is its file; the preview draws itself again within 2 s when its file changes; the folder button of the header browses the whole project |
+| (`live.js`) | the preview card also opens as a page of its own, `?view=<file, folder or contract>`: the middle click or Ctrl+click on a file, folder or contract link, or the ⧉ button of the card, opens it in a new tab with the preview only (folders to browse, back, "progetto" for the root), to read two or more side by side |
+| (`live.js`) | the folder button of the header opens a list of the project's files on the right (like Stage, Off contract and Tickets, one list open at a time, each with a counter where it makes sense): a folder opens inside the list, with buttons for root, up, back and forward over what was visited; a file opens in the preview docked against the list; the button closes the list |
+| (`live.js`, `/stages`) | the side dock (right, tabs **Stage**, **Off contract**, **Attività**; the page and the agent make room for it): Stage lists the workspace's `stages/` in creation order with status, dates, goals and steps counts, the locks held and related stages (old handoffs under their own heading); Off contract lists the register's entries the same way; a click opens the file in the preview as any file (middle click or Ctrl+click: a tab of its own) |
+| `highlight.js` | colour for the code in the preview (py, c, cpp, java, go, rs, js/ts, sh, sql, json, yaml, ini, css, html) and csv/tsv as a table; no library |
 | `access.py` | Who may use the live server: local or Tailscale, password, sessions, the password page |
 | `control.py`, `control.js` | Control: targets and sending rules; the chat and the terminal box |
 | `herdr.py` | herdr adapter of the control bar |
 | `claude_sessions.py` | The Claude Code conversation a process is running |
 | `renderer.js` | Index, markdown and diagrams, boxes, contract body, file tree, reveal of a clause, search, switch between views |
-| `live.js` | Live mode: event stream, diff of two exports, agent and change marks, toasts, activity feed |
+| `live.js` | Live mode: event stream, diff of two exports, agent and change marks |
 | `graph.js` | Graph view: layout by level, cards, clause edges, focus, pan/zoom |
 | `style.css` | The workbench style (one light theme) |
 

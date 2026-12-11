@@ -71,6 +71,7 @@ def page(data, live=False, agents=False, pack=None, nonce=None, bar=None):
     for mark, part in (("/*STYLE*/", (HERE / "style.css").read_text(encoding="utf-8")),
                        ("/*SCRIPT*/", (HERE / "renderer.js").read_text(encoding="utf-8")),
                        ("/*GRAPH*/", (HERE / "graph.js").read_text(encoding="utf-8")),
+                       ("/*HIGHLIGHTJS*/", (HERE / "highlight.js").read_text(encoding="utf-8")),
                        ("/*LIVEJS*/", (HERE / "live.js").read_text(encoding="utf-8")),
                        ("/*CONTROLJS*/", (HERE / "control.js").read_text(encoding="utf-8") if bar else ""),
                        ("/*LIVE*/", js),
@@ -91,7 +92,7 @@ def workspace_of(root, data):
 def fingerprint(ws):
     h = hashlib.sha1()
     for f in sorted(ws.rglob("*")):
-        if f.is_file() and f.suffix in (".md", ".json", ".txt") and "handoff" not in f.parts:
+        if f.is_file() and f.suffix in (".md", ".json", ".txt") and "handoff" not in f.parts and "stages" not in f.parts:
             st = f.stat()
             h.update(f"{f}:{st.st_mtime_ns}:{st.st_size}".encode())
     return h.hexdigest()
@@ -111,6 +112,42 @@ class Live:
         self.control = None  # the control bar, when the computer can command the agents
         self.closed = False  # the project left the server: its threads and streams end
         self.refs = refs.Refs(root, self.ws, self.contracts)  # what the chat's references stand for
+        self.site_key = secrets.token_urlsafe(18)  # opens the pages of the project (/site/<key>/...): their own files carry no cookie
+
+    def stage_list(self):
+        """What the dock lists: the stages (files of the workspace's `stages/`, in the order they were created, with their state, dates and how
+        many operations were written), the handoffs of the first versions named by date, (the register's entries come with the page's data)."""
+        root, stages, handoffs = Path(self.root).resolve(), [], []
+
+        def read(f):
+            try:
+                return f.resolve().relative_to(root).as_posix(), f.read_text(encoding="utf-8", errors="replace")[:20000]
+            except (OSError, ValueError):
+                return None, ""
+
+        def meta(text):
+            head = re.match(r"^---\n(.*?)\n---\n", text, re.S)
+            return dict(re.findall(r"^([A-Za-z_]+):[ \t]*(.*)$", head.group(1), re.M)) if head else {}
+
+        for folder in (self.ws / "stages", self.ws / "handoff"):
+            for f in sorted(folder.glob("*.md")) if folder.is_dir() else []:
+                path, text = read(f)
+                if not path:
+                    continue
+                m = re.match(r"^(\d{4}-\d\d-\d\d)-(\d\d)(\d\d)$", f.stem)
+                if m:
+                    handoffs.append({"path": path, "name": f"{m.group(1)} {m.group(2)}:{m.group(3)}", "when": f"{m.group(1)} {m.group(2)}:{m.group(3)}"})
+                    continue
+                fm = meta(text)
+                section = lambda title: (re.search(rf"^## {title}\s*\n(.*?)(?=^## |\Z)", text, re.M | re.S) or [None, ""])[1]
+                summary = next((l.strip() for l in section("Summary").splitlines() if l.strip()), "")
+                goals = re.findall(r"^\|\s*\d+\s*\|", section("Goals"), re.M)
+                steps = re.findall(r"^- \S+ · [^·]+ · step ·", section("Log"), re.M)
+                locks = re.findall(r"^\|\s*\[([^\]]+)\]\([^)]*\)\s*\|\s*held", section("Contracts"), re.M)
+                stages.append({"path": path, "name": fm.get("name") or f.stem, "status": fm.get("status", ""), "created": fm.get("created", ""),
+                               "started": fm.get("started", ""), "ended": fm.get("ended", ""), "goal": summary, "goals": len(goals), "total": len(steps),
+                               "locks": locks, "related": re.findall(r"[\w-]+", fm.get("related", ""))})
+        return {"stages": sorted(stages, key=lambda x: (x["created"], x["name"])), "handoffs": sorted(handoffs, key=lambda h: h["when"], reverse=True)}
 
     @property
     def pack(self):
@@ -785,6 +822,8 @@ def handler(live):
             """What a reference of the chat stands for: its text (/ref?p=), or which of several exist (/refs?n=a&n=b)."""
             url = urllib.parse.urlsplit(self.path)
             q = urllib.parse.parse_qs(url.query)
+            if url.path == "/stages":
+                return self.answer(200, live.stage_list())
             if url.path == "/raw":
                 found = live.refs.raw(q.get("p", [""])[0][:300])
                 if not found:
@@ -793,10 +832,32 @@ def handler(live):
                                    ("Content-Disposition", "inline"), ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")))
             if url.path == "/refs":
                 return self.answer(200, live.refs.exists(q.get("n", [])[:60]))
+            if "stamp" in q:  # has the file changed since the preview drew it?
+                return self.answer(200, {"stamp": live.refs.stamp(q.get("p", [""])[0][:300])})
             found = live.refs.read(q.get("p", [""])[0][:300])
             if not found:
                 return self.answer(404, {"error": "gone", "message": "non trovato nel progetto"})
+            found["stamp"] = live.refs.stamp(q.get("p", [""])[0][:300])
+            if found.get("html"):  # a page of the project: it opens on its own, with the css and scripts beside it
+                found["site"] = "site/" + live.site_key + "/" + urllib.parse.quote(found["path"])
             self.answer(200, found, extra=(("X-Content-Type-Options", "nosniff"),))
+
+        def site(self):
+            """A page of the project with its own files, for a tab of its own. The key in the address is the permit (a page
+            cannot send the session cookie); the page runs sandboxed, with no access to this one."""
+            try:
+                live.access.where(self.headers)
+            except access.Refused as e:
+                return self.answer(e.status, e.body)
+            parts = self.path.split("?")[0].split("/", 3)
+            if len(parts) < 4 or not secrets.compare_digest(parts[2].encode(), live.site_key.encode()):
+                return self.answer(404, {"error": "gone", "message": "non trovato nel progetto"})
+            found = live.refs.site(urllib.parse.unquote(parts[3]))
+            if not found:
+                return self.answer(404, {"error": "gone", "message": "non trovato nel progetto"})
+            self.answer(200, found[1], found[0], (
+                ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("Access-Control-Allow-Origin", "*"),
+                ("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads")))
 
         def history(self):
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
@@ -817,6 +878,8 @@ def handler(live):
             self.wfile.write(body)
 
         def do_GET(self):
+            if self.path.startswith("/site/"):
+                return self.site()
             if not self.admitted():
                 return
             if self.path.split("?")[0] == "/session":
@@ -826,7 +889,7 @@ def handler(live):
                 return self.answer(200, {"data": live.data, "agents": live.agents, "control": bool(live.control)})
             if self.path.split("?")[0] == "/history":
                 return self.history()
-            if self.path.split("?")[0] in ("/ref", "/refs", "/raw"):
+            if self.path.split("?")[0] in ("/ref", "/refs", "/raw", "/stages"):
                 return self.reference()
             if self.path.split("?")[0] in ("/", "/index.html"):
                 nonce = secrets.token_urlsafe(16) if live.control else None

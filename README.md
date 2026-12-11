@@ -10,7 +10,7 @@ Skills and workflows for Claude Code. Terms are defined in [CONTEXT.md](CONTEXT.
 | `restructure` | skill | Observes the quality of the contract graph against a purpose and changes its shape; calls `recontract` for any writing. |
 | `recontract` | skill | Changes what contracts say; the only skill that rewrites them. |
 | `parity-check` | skill | Runs the verifications, finds discrepancies and off-contract files, opens tickets and records the register. |
-| `contract-handoff` | skill | Records where a contract-flow session stopped, in the workspace, so it can resume. |
+| `staging` | skill | Passes the work from session to session through stages (goal, operations done, sessions, changes, related stages): closes the current one and writes the next ones after asking the user, checking that stages going in parallel do not clash. |
 | `off-contract` | skill | Keeps the `off_contract/` register (ideas, decisions, requirements, uncontracted files) complete: reads it, the conversation and the contracts, and adds or edits entries. Automatic from `contract-flow`, or on demand. |
 | `mr-wolf` | skill | Resolves a ticket or implementation document. |
 | `compress` | skill | Compresses a source, or a part of it, into atoms of information with the same meaning in fewer words, automatically and completely, and lists the noise it discarded. Output: a JSON file. |

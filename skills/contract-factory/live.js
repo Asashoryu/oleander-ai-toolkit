@@ -1,15 +1,13 @@
 // contract-factory live mode: follows the workspace through the local server (`build.py start`) and shows what changes.
-// Sections: state, diff, decorate, feed and toasts, connection.
+// Sections: state, diff, decorate, stages, connection.
 (function () {
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const hhmm = () => new Date().toTimeString().slice(0, 8);
   const RECENT = 45000;  // how long a changed contract or ticket stays marked
 
   // ------------------------------------------------------------------ state
   let prev = window.CONTRACT_DATA;
   const recent = {};  // "c:<id>" | "k:<key>" | "t:<id>" -> time of the change
-  const feed = [];
 
   // ------------------------------------------------------------------ diff
   const sig = c => JSON.stringify([c.name, c.purpose, c.view, c.notes, c.implements, c.enforces, c.files]);
@@ -67,25 +65,41 @@
   document.addEventListener("cf:rendered", decorate);
   setInterval(decorate, 5000);  // let the "changed" marks expire
 
-  // ------------------------------------------------------------------ feed and toasts
-  const icon = { new: "＋", clause: "✎", edit: "✎", gone: "−", ticket: "!", ok: "✓", flow: "⚙" };
-  function push(e) {
-    feed.unshift({ ...e, time: hhmm() });
-    feed.length = Math.min(feed.length, 200);
-    $("#feedn").textContent = feed.length;
-    $("#feedlist").innerHTML = feed.map(x => `<div class="fe ${x.kind}" ${x.k || x.c ? `data-go="${esc(x.k || x.c)}"` : ""}><span class="fi">${icon[x.kind] || "·"}</span><span>${esc(x.text)}</span><small>${x.time}</small></div>`).join("");
-    const t = document.createElement("div");
-    t.className = "toast " + e.kind; t.innerHTML = `<span class="fi">${icon[e.kind] || "·"}</span>${esc(e.text)}`;
-    if (e.k || e.c) { t.dataset.go = e.k || e.c; t.style.cursor = "pointer"; }
-    $("#toasts").prepend(t);
-    while ($("#toasts").children.length > 4) $("#toasts").lastChild.remove();
-    setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 400); }, 6000);
+  // ------------------------------------------------------------------ the stages of the work, and the old handoffs (a tab of the side dock)
+  const when = t => String(t || "").replace("T", " ");
+  const stageRow = s => {
+    const b = document.createElement("button"); b.className = "stg"; b.dataset.file = s.path; b.title = s.path;  // opens as any file (middle click or Ctrl+click: a tab of its own)
+    const name = Object.assign(document.createElement("span"), { className: "sn", textContent: s.name });
+    const st = Object.assign(document.createElement("span"), { className: "pill " + (s.status || ""), textContent: s.status || "" });
+    if (!s.status) st.hidden = true;
+    b.append(name, st);
+    const bits = [s.started ? `${when(s.started)} → ${s.ended ? when(s.ended) : "in corso"}` : s.created ? `scritto ${when(s.created)}` : "", s.goals ? `${s.goals} obiettivi` : "", s.total ? `${s.total} passi` : "",
+                  s.locks && s.locks.length ? "lock: " + s.locks.join(", ") : "", s.related && s.related.length ? "legato a " + s.related.join(", ") : ""].filter(Boolean).join(" · ");
+    if (bits) b.append(Object.assign(document.createElement("small"), { textContent: bits }));
+    if (s.goal) b.append(Object.assign(document.createElement("span"), { className: "sg", textContent: s.goal }));
+    return b;
+  };
+  function drawStages(d) {
+    $("#stagen").textContent = d.stages.filter(x => ["planned", "building", "incomplete"].includes(x.status)).length;  // the ones still to be worked
+    const out = [];
+    const rank = { building: 0, planned: 1, incomplete: 2, complete: 3, abandoned: 4 };  // the ones to work first; within a state the newest first
+    const sorted = d.stages.slice().sort((a, b) => (rank[a.status] ?? 5) - (rank[b.status] ?? 5) || (b.created || "").localeCompare(a.created || ""));
+    if (sorted.length) out.push(...sorted.map(stageRow));
+    else out.push(Object.assign(document.createElement("p"), { className: "empty", textContent: "Nessuno stage ancora." }));
+    if (d.handoffs.length) {
+      out.push(Object.assign(document.createElement("h4"), { textContent: "Handoff precedenti" }));
+      out.push(...d.handoffs.map(h => stageRow({ path: h.path, name: h.when, status: "" })));
+    }
+    $("#stagelist").replaceChildren(...out);
   }
-  document.addEventListener("click", e => {
-    const g = e.target.closest("#feedlist [data-go], #toasts [data-go]");
-    if (g) { const m = document.body.dataset.mode || "boxes"; window.__cf.show(m, g.dataset.go); }
-    if (e.target.closest("#feedbtn")) $("#feed").classList.toggle("open");
-  });
+  const loadStages = () => fetch("stages").then(r => r.ok ? r.json() : null).then(d => d && drawStages(d)).catch(() => {});
+  if (window.CF_LIVE) {
+    $("#stagesbtn").hidden = false; 
+    $("#stagesbtn").addEventListener("click", () => setTimeout(loadStages, 0));
+    loadStages();
+    let tick = 0;  // open: every 2 seconds; closed: every 10, only to keep the number right
+    setInterval(() => { tick++; if (!document.hidden && ($("#stagepanel").classList.contains("open") || tick % 5 === 0)) loadStages(); }, 2000);
+  }
 
   // ------------------------------------------------------------------ connection
   function apply(next) {
@@ -95,7 +109,6 @@
     window.__cf.reload(next);
     window.__graph.reload(next);
     decorate();
-    ev.forEach(push);
     // a pulse climbs from what the agent touched: red when a ticket opens, green when it is resolved, yellow otherwise
     ev.forEach(e => { const key = e.k || e.c; if (key) window.__graph.pulse(key, e.bad ? "bad" : e.kind === "ok" ? "ok" : "flow"); });
   }
@@ -123,7 +136,61 @@
   // the factory of the computer keeps pages out of sight: they stop listening, and pick up where they were when shown
   function sleep() { if (!stream || asleep) return; asleep = true; stream.close(); window.dispatchEvent(new Event("cf-sleep")); }
   function wake() { if (!asleep) return; asleep = false; connect(true); window.dispatchEvent(new Event("cf-wake")); }
-  if (window.CF_LIVE) { dot.hidden = false; $("#feedbtn").hidden = false; decorate(); connect(); }
+  // ------------------------------------------------------------------ the files of the project: a list on the right, the content in the card against it
+  // a folder opens inside the list (kept in a history: root, up, back, forward); a file opens in the card; the button closes the list
+  const openFolder = dir => { window.__cf.openPanel("filespanel", true); goFiles(dir === "" ? "." : dir); };
+  const files = { hist: ["."], at: 0, dir: ".", parent: null, open: "", sig: "" };
+  function drawFiles(d) {
+    files.dir = d.path || "."; files.parent = d.parent || null;
+    const ul = document.createElement("ul"); ul.className = "rp-dir";  // the list of the folder as the card has always drawn it
+    d.entries.forEach(e => {
+      const li = ul.appendChild(document.createElement("li")), a = Object.assign(document.createElement("a"), { href: "#file", className: "fl" + (!e.dir && e.path === files.open ? " on" : ""), title: e.path, textContent: e.dir ? e.name + "/" : e.name });
+      a.dataset.fpath = e.path; a.dataset.fdir = e.dir ? "1" : "";
+      li.append((e.dir ? "📁" : "📄") + " ", a);
+    });
+    if (!d.entries.length) ul.append(Object.assign(document.createElement("li"), { textContent: "(vuota)" }));
+    $("#fileslist").replaceChildren(ul);
+    $("#filespath").textContent = files.dir === "." ? "/" : "/" + files.dir;
+    const nav = k => document.querySelector(`#filesnav [data-f=${k}]`);
+    nav("root").disabled = files.dir === "."; nav("up").disabled = !files.parent && files.dir === ".";
+    nav("back").disabled = files.at <= 0; nav("fwd").disabled = files.at >= files.hist.length - 1;
+  }
+  function loadFiles(quiet) {
+    fetch("ref?p=" + encodeURIComponent(files.dir === "." ? "." : "./" + files.dir)).then(r => r.ok ? r.json() : null).then(d => {
+      if (!d || d.kind !== "folder") return;
+      const sig = JSON.stringify([d.path, d.entries, files.open]);
+      if (quiet && sig === files.sig) return;
+      files.sig = sig; const top = $("#filespanel").scrollTop; drawFiles(d); $("#filespanel").scrollTop = quiet ? top : 0;
+    }).catch(() => {});
+  }
+  function goFiles(dir, how) {
+    if (how === "back") files.at = Math.max(0, files.at - 1);
+    else if (how === "fwd") files.at = Math.min(files.hist.length - 1, files.at + 1);
+    else { files.hist = files.hist.slice(0, files.at + 1); if (files.hist[files.at] !== dir) files.hist.push(dir); files.at = files.hist.length - 1; }
+    files.dir = how === "back" || how === "fwd" ? files.hist[files.at] : dir; files.sig = ""; loadFiles();
+  }
+  document.addEventListener("click", ev => {
+    if (ev.ctrlKey || ev.metaKey) return;
+    const n = ev.target.closest("#filesnav [data-f]");
+    if (n && !n.disabled) {
+      const k = n.dataset.f;
+      if (k === "root") goFiles(".");
+      else if (k === "up") goFiles(files.parent || ".");
+      else goFiles("", k);
+      return;
+    }
+    const r = ev.target.closest("#fileslist .fl");
+    if (!r) return;
+    ev.preventDefault();
+    if (r.dataset.fdir) goFiles(r.dataset.fpath);
+    else { files.open = r.dataset.fpath; files.sig = ""; window.__live.preview("./" + r.dataset.fpath); loadFiles(true); }
+  });
+  if (window.CF_LIVE) {
+    const fb = $("#filesbtn"); fb.hidden = false;
+    fb.addEventListener("click", () => setTimeout(() => { if ($("#filespanel").classList.contains("open")) loadFiles(); }, 0));
+    setInterval(() => { if ($("#filespanel").classList.contains("open") && !document.hidden) loadFiles(true); }, 3000);
+  }
+  if (window.CF_LIVE) { dot.hidden = false; decorate(); connect(); }
   // ---- agent (experimental): one chibi for every Claude Code session, with a speech bubble
   const CHIBI = `<svg viewBox="0 0 120 150" aria-hidden="true">
     <g class="ch-bar"><rect class="bo" x="24" y="2" width="72" height="7" rx="3.5"/><rect class="bf" x="25.5" y="3.5" width="69" height="4" rx="2"/></g>
@@ -199,14 +266,15 @@
   // shown as text, and the result is rebuilt keeping only the elements below and links to web or mail addresses
   const PROSE = new Set(["say", "think", "ask"]);  // the other kinds are commands and outputs: shown as they are
   const TAGS = new Set("P BR HR H1 H2 H3 H4 H5 H6 UL OL LI BLOCKQUOTE PRE CODE STRONG EM DEL A TABLE THEAD TBODY TR TH TD".split(" "));
-  function linkTo(node, href) {
+  function linkTo(node, href, base) {
     if (/^(https?:\/\/|mailto:)/i.test(href)) {
       const a = Object.assign(document.createElement("a"), { href, target: "_blank", rel: "noopener noreferrer", title: href });
       return node.appendChild(a);
     }
     if (!href || /^(?!file:)[a-z][a-z0-9+.-]*:/i.test(href)) return node.appendChild(Object.assign(document.createElement("span"), { title: href }));
     let ref = href;
-    if (!/^file:/i.test(href)) try { ref = decodeURIComponent(href); } catch { /* keep it as written */ }
+    if (base && window.__cf) ref = window.__cf.resolvePath(base, href);  // written in a file: it leads from that file
+    else if (!/^file:/i.test(href)) try { ref = decodeURIComponent(href); } catch { /* keep it as written */ }
     return node.appendChild(refLink(ref));
   }
   // ---- references: a contract, `contract#clause` or a file of the project, written as a link, in backticks or bare.
@@ -268,13 +336,56 @@
   card.setAttribute("role", "dialog"); card.setAttribute("aria-label", "anteprima");
   document.body.appendChild(card);
   const trail = [];
+  // the card keeps the size the user gave it (drag the left edge, the top edge or the corner), or fills the page
+  const VIEW = window.CF_LIVE ? new URLSearchParams(location.search).get("view") : null;  // ?view=<ref>: this tab is only the viewer
+  const viewUrl = ref => location.pathname + "?view=" + encodeURIComponent(ref);
+  let size = {}, maxed = !!VIEW;
+  try { size = JSON.parse(localStorage.getItem("cf.card") || "{}") || {}; } catch (e) { size = {}; }
+  // with a list open (Stage, Off contract, Tickets) the card is docked against its left edge, as tall as the list; otherwise it sits beside the agent
+  const listOpen = () => ["filespanel", "offpanel", "tktpanel", "stagepanel"].map(id => document.getElementById(id)).find(p => p && p.classList.contains("open"));
   function placeCard() {
+    const list = listOpen(), docked = !!list && !maxed && innerWidth > 760;
+    card.classList.toggle("docked", docked);
+    if (docked) {
+      const w = list.offsetWidth;
+      card.classList.remove("sheet", "max");
+      return Object.assign(card.style, { top: "67px", left: "auto", right: w + "px", width: Math.max(280, Math.min(size.w || 560, innerWidth - w - 8)) + "px", height: "" });
+    }
     const r = dock.getBoundingClientRect(), shown = r.width > 0 && !dock.hidden, room = shown ? r.left - 24 : innerWidth - 32;
-    card.classList.toggle("sheet", room < 340);
-    card.style.left = room < 340 ? "8px" : "auto";
-    card.style.right = room < 340 ? "8px" : (shown ? innerWidth - r.left + 10 : 16) + "px";
-    card.style.width = room < 340 ? "auto" : Math.min(560, room) + "px";
+    const sheet = room < 340, right = sheet ? 8 : (shown ? innerWidth - r.left + 10 : 16);
+    card.classList.toggle("sheet", sheet && !maxed); card.classList.toggle("max", maxed);
+    if (maxed) return Object.assign(card.style, { left: "8px", right: "8px", top: "8px", width: "auto", height: "auto" });
+    card.style.top = "";
+    card.style.left = sheet ? "8px" : "auto";
+    card.style.right = right + "px";
+    card.style.width = sheet ? "auto" : Math.max(280, Math.min(size.w || 560, innerWidth - right - 8)) + "px";
+    card.style.height = size.h ? Math.max(160, Math.min(size.h, innerHeight - 16)) + "px" : "";
   }
+  // long lines wrap by default; the button of the head turns that off (the choice is kept)
+  let wrap = true;
+  try { wrap = localStorage.getItem("cf.wrap") !== "0"; } catch (e) { wrap = true; }
+  const wrapBtn = () => {
+    const b = Object.assign(document.createElement("button"), { textContent: "↩ a capo", title: wrap ? "a capo attivo: clicca per scorrere le righe in orizzontale" : "righe lunghe in orizzontale: clicca per andare a capo" });
+    b.dataset.rp = "wrap"; b.setAttribute("aria-pressed", wrap); b.classList.toggle("on", wrap); return b;
+  };
+  const grips = ["l", "t", "lt"].map(k => Object.assign(document.createElement("div"), { className: "rp-grip rp-" + k, title: "trascina per ridimensionare" }));
+  grips.forEach(g => g.addEventListener("pointerdown", ev => {
+    if (maxed || ev.button) return;
+    ev.preventDefault(); card.classList.add("sizing");
+    const k = g.className.split(" ").pop().slice(3), r0 = card.getBoundingClientRect(), x0 = ev.clientX, y0 = ev.clientY;
+    const move = e => {
+      if (k.includes("l") && !card.classList.contains("sheet")) size.w = Math.round(r0.width + x0 - e.clientX);
+      if (k.includes("t")) size.h = Math.round(r0.height + y0 - e.clientY);
+      placeCard();
+    };
+    const done = () => {
+      removeEventListener("pointermove", move); removeEventListener("pointerup", done); removeEventListener("pointercancel", done);
+      card.classList.remove("sizing");
+      try { localStorage.setItem("cf.card", JSON.stringify(size)); } catch (e) { /* private window: the size lasts for the page */ }
+    };
+    addEventListener("pointermove", move); addEventListener("pointerup", done); addEventListener("pointercancel", done);
+  }));
+  grips.forEach(g => g.addEventListener("dblclick", () => { size = {}; try { localStorage.removeItem("cf.card"); } catch (e) { /* as above */ } placeCard(); }));
   // Word files are turned into text in the page, with the library loaded the first time one is opened
   let mammoth = null;
   const loadMammoth = () => mammoth || (mammoth = new Promise((ok, no) => {
@@ -289,12 +400,71 @@
       .then(([m, arrayBuffer]) => m.convertToHtml({ arrayBuffer }))
       .then(res => {
         const out = document.createDocumentFragment();
-        copy(new DOMParser().parseFromString(res.value, "text/html").body, out);  // only the elements of the list below survive
+        copy(new DOMParser().parseFromString(res.value, "text/html").body, out, d.path);  // only the elements of the list below survive
         body.replaceChildren(out); linkRefs(body);
       })
       .catch(e => { body.classList.remove("md"); body.textContent = "Non riesco ad aprire il documento: " + e.message; });
   }
-  function showCard(d, ref) {  // d: a contract or file ({text}), a folder ({entries}) or null when it is not there
+  // a text file: coloured when its kind is known, with a number on each line; a csv also as a table
+  function codeView(d) {
+    const name = d.path || d.title, coloured = window.cfHighlight ? window.cfHighlight(d.text, name) : null;
+    const pre = document.createElement("pre");
+    (coloured || d.text.split("\n").map(l => [["", l]])).forEach((line, i) => {
+      const row = document.createElement("span"); row.className = "ln"; row.dataset.n = i + 1;
+      line.forEach(([c, t]) => { if (!c) return row.append(t); const k = document.createElement("span"); k.className = "tk-" + c; k.textContent = t; row.append(k); });
+      row.append("\n"); pre.append(row);
+    });
+    if (d.site) {  // a page of the project: drawn as the browser would, sandboxed, with the source one click away
+      const frame = Object.assign(document.createElement("iframe"), { src: d.site, title: d.title, className: "rp-page" });
+      frame.setAttribute("sandbox", "allow-scripts allow-forms allow-modals allow-popups allow-downloads");
+      const bar = document.createElement("div"); bar.className = "rp-tools";
+      const pg = Object.assign(document.createElement("button"), { textContent: "pagina" }), src = Object.assign(document.createElement("button"), { textContent: "sorgente" });
+      const show = asPage => { frame.hidden = !asPage; pre.hidden = asPage; pg.classList.toggle("on", asPage); src.classList.toggle("on", !asPage); };
+      pg.onclick = () => show(true); src.onclick = () => show(false); show(!d.line);  // a link to a line of the source shows the source
+      bar.append(pg, src);
+      return [bar, frame, pre];
+    }
+    const rows = window.cfTable ? window.cfTable(d.text, name) : null;
+    if (!rows) return [pre];
+    const table = document.createElement("table"); table.className = "rp-csv";
+    rows.forEach((cells, i) => {
+      const tr = table.appendChild(document.createElement("tr"));
+      cells.forEach(c => tr.appendChild(document.createElement(i ? "td" : "th")).textContent = c);
+    });
+    const bar = document.createElement("div"); bar.className = "rp-tools";
+    const tab = Object.assign(document.createElement("button"), { textContent: "tabella" }), raw = Object.assign(document.createElement("button"), { textContent: "testo" });
+    const show = asTable => { table.hidden = !asTable; pre.hidden = asTable; tab.classList.toggle("on", asTable); raw.classList.toggle("on", !asTable); };
+    tab.onclick = () => show(true); raw.onclick = () => show(false); show(true);
+    bar.append(tab, raw);
+    return [bar, table, pre];
+  }
+  // stages, register entries and tickets share one grammar: front matter (state, dates, relations) and a Log of `time · actor · event · detail`.
+  // The card draws the first as a row of chips under the title and the second as a timeline.
+  const isRecord = path => /(^|\/)(stages\/[^/]+|off_contract\/O-[^/]+|tickets\/T-[^/]+)\.md$/.test(path || "");
+  function recordView(body, text) {
+    const fm = {}; ((/^---\n([\s\S]*?)\n---/.exec(text) || [])[1] || "").split("\n").forEach(l => { const m = /^([A-Za-z_]+):\s*(.*)$/.exec(l); if (m && m[2].trim()) fm[m[1]] = m[2].trim(); });
+    const chips = document.createElement("div"); chips.className = "rec-chips";
+    const chip = (label, value, cls) => { if (!value) return; const c = document.createElement("span"); c.className = "rec-chip " + (cls || ""); c.innerHTML = (label ? `<i>${esc(label)}</i>` : "") + esc(value); chips.append(c); };
+    chip("", fm.status, "st-" + (fm.status || "").replace(/[^a-z]/g, "")); chip("", fm.resolution); chip("", fm.type || fm.direction);
+    chip("creata", (fm.created || "").replace("T", " ")); chip("inizio", (fm.started || "").replace("T", " ")); chip("fine", (fm.ended || "").replace("T", " "));
+    chip("contratto", fm.contract && fm.clause ? fm.contract + "#" + fm.clause : fm.contract);
+    chip("related", (fm.related || "").replace(/[\[\]]/g, "").trim()); chip("motivo", fm.reason);
+    const h1 = body.querySelector("h1"); if (h1 && chips.childNodes.length) h1.after(chips);
+    const log = [...body.querySelectorAll("h2")].find(h => /^Log$/i.test(h.textContent)), ul = log && log.nextElementSibling;
+    if (ul && ul.tagName === "UL") {
+      ul.classList.add("rec-log");
+      ul.querySelectorAll(":scope > li").forEach(li => {
+        const parts = li.textContent.split(" · ");
+        if (parts.length < 3 || !/^\d{4}-\d\d-\d\d/.test(parts[0])) return;
+        const [t, who, ev, ...rest] = parts;
+        li.innerHTML = `<time>${esc(t.replace("T", " "))}</time><b class="ev ev-${esc(ev.replace(/[^a-z_]/g, ""))}">${esc(ev.replace(/_/g, " "))}</b><span class="who">${esc(who)}</span><span class="dt">${esc(rest.join(" · "))}</span>`;
+      });
+    }
+    body.querySelectorAll("table").forEach(t => t.classList.add("rec-table"));
+  }
+  let stamp = null;  // of the file the card shows: when it changes the card is drawn again
+  function showCard(d, ref) {
+    stamp = d ? d.stamp : "0";  // d: a contract or file ({text}), a folder ({entries}) or null when it is not there
     card.hidden = false; placeCard();
     const body = document.createElement("div"); body.className = "rp-body";
     if (!d) body.textContent = "Non l'ho trovato nel progetto: " + ref;
@@ -316,12 +486,11 @@
     }
     else if (d.kind === "docx") docx(d, body);
     else if (d.kind === "binary" || d.kind === "toolarge") body.textContent = d.kind === "binary" ? "File binario: nessuna anteprima." : "File troppo grande per l'anteprima.";
-    else if (d.markdown && window.marked) { body.classList.add("md"); body.replaceChildren(markdown(d.text.replace(/^---\n[\s\S]*?\n---\n?/, "").replace(/<!--[\s\S]*?-->/g, ""))); }
-    else {
-      const pre = document.createElement("pre"), lines = d.text.split("\n");
-      lines.forEach((l, i) => { const s = document.createElement("span"); s.className = "ln"; s.dataset.n = i + 1; s.textContent = l + "\n"; pre.append(s); });
-      body.append(pre);
+    else if (d.markdown && window.marked) {
+      body.classList.add("md"); body.replaceChildren(markdown(d.text.replace(/^---\n[\s\S]*?\n---\n?/, "").replace(/<!--[\s\S]*?-->/g, ""), d.path));
+      if (isRecord(d.path)) recordView(body, d.text);
     }
+    else body.append(...codeView(d));
     if (d && d.cut) body.append(Object.assign(document.createElement("p"), { className: "rp-cut", textContent: "… file più lungo: mostrata solo la prima parte." }));
     const head = document.createElement("div"); head.className = "rp-head";
     const back = Object.assign(document.createElement("button"), { textContent: "←", title: "indietro", disabled: trail.length < 2 });
@@ -330,9 +499,19 @@
     head.append(back, title);
     if (d && d.path && d.title !== d.path) head.append(Object.assign(document.createElement("small"), { textContent: d.path }));
     if (d && d.contract) { const g = Object.assign(document.createElement("button"), { textContent: "grafo ◎", title: "mostra nel grafo" }); g.dataset.rp = "graph"; g.dataset.id = d.contract + (d.clause ? "#" + d.clause : ""); head.append(g); }
-    const x = Object.assign(document.createElement("button"), { textContent: "×", title: "chiudi (Esc)" }); x.dataset.rp = "close";
-    head.append(x);
-    card.replaceChildren(head, body);
+    if (d && d.site) { const o = Object.assign(document.createElement("button"), { textContent: "apri ↗", title: "apri la pagina con i suoi css e script in una scheda a parte" }); o.dataset.rp = "site"; o.dataset.url = d.site; head.append(o); }
+    card.classList.toggle("nowrap", !wrap);
+    if (body.querySelector(":scope > pre, :scope > table.rp-csv")) head.append(wrapBtn());
+    if (VIEW) { const h = Object.assign(document.createElement("button"), { textContent: "progetto", title: "la cartella del progetto" }); h.dataset.rp = "home"; head.append(h); }
+    const dt = Object.assign(document.createElement("button"), { textContent: "⧉", title: "apri in una nuova scheda (anche: clic centrale o Ctrl+clic su un file o una cartella)" }); dt.dataset.rp = "detach"; dt.dataset.ref = ref;
+    head.append(dt);
+    if (!VIEW) {
+      const mx = Object.assign(document.createElement("button"), { textContent: maxed ? "❐" : "⤢", title: maxed ? "riduci" : "a tutta pagina" }); mx.dataset.rp = "max";
+      const x = Object.assign(document.createElement("button"), { textContent: "×", title: "chiudi (Esc)" }); x.dataset.rp = "close";
+      head.append(mx, x);
+    }
+    if (VIEW) document.title = (d ? d.title : ref) + " · contract factory";
+    card.replaceChildren(head, body, ...grips);
     if (d && d.clause && d.markdown) {
       const t = d.clause.toLowerCase(), h = [...body.querySelectorAll("h1,h2,h3,h4,td:first-child,strong")].find(e => e.textContent.trim().toLowerCase() === t);
       if (h) { h.scrollIntoView({ block: "start" }); h.classList.add("rp-hit"); }
@@ -344,41 +523,69 @@
   }
   function preview(ref, back) {
     if (!back) trail.push(ref);
-    card.hidden = false; placeCard();
-    fetch("ref?p=" + encodeURIComponent(ref)).then(r => r.ok ? r.json() : null).then(d => showCard(d, ref)).catch(() => showCard(null, ref));
+    if (VIEW && !back && !(window.history.state && window.history.state.ref === ref)) window.history.pushState({ ref }, "", viewUrl(ref));
+    // a folder is not a file: it opens in the list of files on the right (a pattern such as `src/*.py` is a list of files and stays in the card)
+    const folder = d => d && d.kind === "folder" && !VIEW && !/[*?]/.test(d.path || "") ? d : null;
+    fetch("ref?p=" + encodeURIComponent(ref)).then(r => r.ok ? r.json() : null).then(d => {
+      if (folder(d)) { if (!back) trail.pop(); return openFolder(d.path); }
+      card.hidden = false; placeCard(); showCard(d, ref);
+    }).catch(() => { card.hidden = false; placeCard(); showCard(null, ref); });
   }
+  setInterval(() => {
+    const ref = trail[trail.length - 1];
+    if (card.hidden || document.hidden || !ref || stamp === null) return;
+    fetch("ref?p=" + encodeURIComponent(ref) + "&stamp=1").then(r => r.ok ? r.json() : null).then(j => {
+      if (!j || j.stamp === stamp || ref !== trail[trail.length - 1]) return;
+      const body = card.querySelector(".rp-body"), top = body ? body.scrollTop : 0, left = body ? body.scrollLeft : 0;
+      fetch("ref?p=" + encodeURIComponent(ref)).then(r => r.ok ? r.json() : null).then(d => {
+        if (ref !== trail[trail.length - 1]) return;
+        showCard(d, ref);
+        const now = card.querySelector(".rp-body"); if (now) { now.scrollTop = top; now.scrollLeft = left; }
+      });
+    }).catch(() => {});
+  }, 2000);
   card.addEventListener("click", ev => {
     const a = ev.target.closest(".md-ref"), b = ev.target.closest("[data-rp]");
     if (a) { ev.preventDefault(); return preview(a.dataset.ref); }
     if (!b) return;
     if (b.dataset.rp === "close") { card.hidden = true; trail.length = 0; }
-    else if (b.dataset.rp === "back") { trail.pop(); preview(trail[trail.length - 1], true); }
+    else if (b.dataset.rp === "back") { if (VIEW) return window.history.back(); trail.pop(); preview(trail[trail.length - 1], true); }
+    else if (b.dataset.rp === "detach") window.open(viewUrl(b.dataset.ref), "_blank", "noopener");
+    else if (b.dataset.rp === "home") preview(".");
+    else if (b.dataset.rp === "wrap") {
+      wrap = !wrap; card.classList.toggle("nowrap", !wrap); b.classList.toggle("on", wrap); b.setAttribute("aria-pressed", wrap);
+      b.title = wrap ? "a capo attivo: clicca per scorrere le righe in orizzontale" : "righe lunghe in orizzontale: clicca per andare a capo";
+      try { localStorage.setItem("cf.wrap", wrap ? "1" : "0"); } catch (e) { /* lasts for the page */ }
+    }
+    else if (b.dataset.rp === "site") window.open(b.dataset.url, "_blank", "noopener");
+    else if (b.dataset.rp === "max") { maxed = !maxed; b.textContent = maxed ? "❐" : "⤢"; b.title = maxed ? "riduci" : "a tutta pagina"; placeCard(); }
     else if (b.dataset.rp === "graph") window.__cf.show(document.body.dataset.mode || "graph", b.dataset.id);
   });
-  addEventListener("keydown", ev => { if (ev.key === "Escape" && !card.hidden) { card.hidden = true; trail.length = 0; } });
+  addEventListener("keydown", ev => { if (ev.key === "Escape" && !card.hidden && !VIEW) { card.hidden = true; trail.length = 0; } });
   addEventListener("resize", () => { if (!card.hidden) placeCard(); });
-  function copy(from, to) {
+  window.addEventListener("cf-panel", () => { if (!card.hidden) placeCard(); });
+  function copy(from, to, base) {
     for (const n of from.childNodes) {
       if (n.nodeType === 3) { to.append(n.textContent); continue; }
       if (n.nodeType !== 1) continue;
       const tag = n.tagName;
-      if (tag === "IMG") { copy({ childNodes: [] }, linkTo(to, n.getAttribute("src") || "")); to.lastChild.textContent = n.getAttribute("alt") || "immagine"; }
+      if (tag === "IMG") { copy({ childNodes: [] }, linkTo(to, n.getAttribute("src") || "", base)); to.lastChild.textContent = n.getAttribute("alt") || "immagine"; }
       else if (tag === "INPUT") to.append(n.hasAttribute("checked") ? "☑ " : "☐ ");
-      else if (tag === "A") copy(n, linkTo(to, n.getAttribute("href") || ""));
-      else if (!TAGS.has(tag)) copy(n, to);
+      else if (tag === "A") copy(n, linkTo(to, n.getAttribute("href") || "", base), base);
+      else if (!TAGS.has(tag)) copy(n, to, base);
       else {
         const el = to.appendChild(document.createElement(tag));
         if (tag === "OL" && /^\d+$/.test(n.getAttribute("start") || "")) el.start = +n.getAttribute("start");
-        copy(n, el);
+        copy(n, el, base);
       }
     }
   }
-  function markdown(src) {
+  function markdown(src, base) {
     const r = new marked.Renderer();
     r.html = h => esc(typeof h === "object" ? h.text : h);
     const html = marked.parse(src, { renderer: r, gfm: true, breaks: true, mangle: false, headerIds: false });
     const out = document.createDocumentFragment();
-    copy(new DOMParser().parseFromString(html, "text/html").body, out);  // a parsed document runs and loads nothing
+    copy(new DOMParser().parseFromString(html, "text/html").body, out, base);  // a parsed document runs and loads nothing
     return out;
   }
   function plainInto(el, text) { el.classList.remove("md"); el.textContent = text; }
@@ -708,5 +915,30 @@
     if (window.CF_AGENTS && !working && (!focus || focus.chat)) recall(focus ? focus.chat : "");
   }
   if (window.CF_LIVE && window.CF_AGENTS) recall("");
+  // a file, a folder or a contract opens in a tab of its own with the middle click or Ctrl+click: two or more can be read side by side
+  const refOf = el => {
+    const f = el.closest("[data-file], [data-fpath]"); if (f) return f.dataset.file || f.dataset.fpath;
+    const m = el.closest(".md-ref"); if (m) return m.dataset.ref;
+    const a = el.closest(".md a, .purpose a"), h = a && a.getAttribute("href");
+    return h && !/^(https?:|mailto:|#)/i.test(h) && /\.md(?:#|$)/.test(h) ? h.replace(/^\.\//, "") : null;
+  };
+  if (window.CF_LIVE) {
+    document.addEventListener("mousedown", ev => { if (ev.button === 1 && refOf(ev.target)) ev.preventDefault(); }, true);  // no auto-scroll
+    document.addEventListener("auxclick", ev => { const r = ev.button === 1 && refOf(ev.target); if (r) { ev.preventDefault(); window.open(viewUrl(r), "_blank", "noopener"); } }, true);
+    document.addEventListener("click", ev => {
+      const r = (ev.ctrlKey || ev.metaKey) && refOf(ev.target);
+      if (r) { ev.preventDefault(); ev.stopPropagation(); window.open(viewUrl(r), "_blank", "noopener"); }
+    }, true);
+  }
+  if (VIEW) {
+    document.body.classList.add("viewer");
+    window.history.replaceState({ ref: VIEW }, "");
+    addEventListener("popstate", ev => {
+      const r = (ev.state && ev.state.ref) || VIEW;
+      if (trail[trail.length - 2] === r) trail.pop(); else trail.push(r);
+      preview(r, true);
+    });
+    preview(VIEW);
+  }
   window.__live = { sleep, wake, render: (el, text) => fullInto(el, "say", text), preview, apply, agentSay, dock, chat, select, toggleLog, onFigure: null, aiOn: () => aiOn, setAi: on => setAi(on, true) };
 })();

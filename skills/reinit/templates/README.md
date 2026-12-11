@@ -1,7 +1,7 @@
 <!-- contract-flow-workspace -->
 # Contract-flow workspace
 
-This folder holds the **contracts** that document this project, the **tickets** that track where the project does not match them yet, and the **handoffs** that let a new session pick up where the last one stopped. The checks that verify the contracts live in the tests folder named in the configuration.
+This folder holds the **contracts** that document this project, the **tickets** that track where the project does not match them yet, and the **stages** that let a new session pick up where the last one stopped, or start from a clear brief. The checks that verify the contracts live in the tests folder named in the configuration.
 
 ## How the flow works
 
@@ -54,7 +54,7 @@ To start or resume, run `/contract-flow`.
 |---|---|
 | `contracts/` | All contracts, in one folder with no subfolders, plus the generated `INDEX.md`. |
 | `tickets/` | One file per ticket, `T-<name>.md`. Closed tickets stay here with their status. |
-| `handoff/` | Session handoffs. The most recent one says what to do next. |
+| `stages/` | The stages of the work (see **Stages**): summary, goals, steps, locks, sessions; `stages/.locks/` holds the lock files (do not commit it). The handoffs of the first versions are here too, as they were (named by date, outside the stage format). |
 | `off_contract/` (in the workspace, mandatory) | The register of ideas, decisions, requirements and files that sit outside the contracts: one file `O-<name>.md` per entry, with a status and a log, and a generated `INDEX.md`. Closed entries stay as the history. |
 | `docs/` | Supporting documentation, less strict than the contracts. `docs/README.md` is the source of truth and the generated index; subfolders are optional. |
 | `flow.json` (in the workspace) | The position of the flow shown in the header: flow, step, contract, ticket. Written only by `contract-tools flow`; deleted when the flow stops. |
@@ -115,7 +115,7 @@ flowchart TD
 
 ## Off contract
 
-`off_contract/` is the register of everything that sits outside the contracts: an idea still being explored, a decision taken outside them, a requirement not yet contracted, a file no contract enforces. **It is mandatory in every workspace and always at `<workspace>/off_contract/`** (the lint fails if it is missing; `contract-tools outside init` creates it). With the contracts it makes *tertium non datur*: every decision, requirement, constraint or idea discussed in the project is in a contract or in this register, never anywhere else (not the conversation, a ticket, a handoff, a document or a comment: those only point to where it is recorded). It is a record, not an obligation: a decision taken outside the contracts is allowed, but it is written down with its risk of desynchronization. A **ticket** is different: it is an obligation, a mismatch between a clause and the code that must be closed.
+`off_contract/` is the register of everything that sits outside the contracts: an idea still being explored, a decision taken outside them, a requirement not yet contracted, a file no contract enforces. **It is mandatory in every workspace and always at `<workspace>/off_contract/`** (the lint fails if it is missing; `contract-tools outside init` creates it). With the contracts it makes *tertium non datur*: every decision, requirement, constraint or idea discussed in the project is in a contract or in this register, never anywhere else (not the conversation, a ticket, a stage, a document or a comment: those only point to where it is recorded). It is a record, not an obligation: a decision taken outside the contracts is allowed, but it is written down with its risk of desynchronization. A **ticket** is different: it is an obligation, a mismatch between a clause and the code that must be closed.
 
 One file per entry, `off_contract/O-<name>.md` (names follow **Names**), and a generated `INDEX.md` that groups them by status:
 
@@ -123,35 +123,52 @@ One file per entry, `off_contract/O-<name>.md` (names follow **Names**), and a g
 ---
 name: price_today
 type: decision          # idea | decision | requirement | uncontracted
-status: open            # draft | open | closed
-scope: billing          # contracts, files or area affected; the file or folder for uncontracted
-created: 2026-11-20 10:20
+status: open            # draft | open | closed (a closed one also has `resolution:`)
+created: 2026-11-20T10:20
 ---
 
-# price_today
+# price today
 
 ## Description
 Use a fixed price for today.
 
 ## Risk
-The billing contract does not describe it, so code and contracts diverge until re-contracted.
+The [billing](../contracts/billing.md) contract does not describe it, so code and contracts diverge until re-contracted.
 
-## Done
-- 2026-11-21 · billing contract read, the price is not mentioned
+## Scope
+- [src/billing.py](../../src/billing.py)
 
 ## Todo
 ask whether the price stays fixed, then add a clause
 
 ## Log
 - 2026-11-20T10:20 · contract-tools · created · decision, open
+- 2026-11-21T09:00 · contract-tools · done · billing contract read, the price is not mentioned
 ```
 
 - **Status.** `draft`: an idea being explored, free to change; it does not stop the project from being stable. `open`: outside the contracts, with its risk; the project is not stable while one is open. `closed`: with a `resolution` (`completed`: it is now in a contract, or accepted as excluded, and the note says where; `not_planned`: dropped, and the note says why). Closed entries are never deleted: they are the history.
 - **Types.** `idea` (a thing discussed and not decided), `decision` (taken outside the contracts), `requirement` (a new one, not yet contracted), `uncontracted` (a file or folder no contract enforces; `scope` is required).
-- **Done and Todo are the source of truth** of what was handled and what is left. `Done` grows by dated lines (`outside edit --done "..."`, what was done and how); `Todo` is replaced (`--todo "..."`, empty to clear) and is emptied when the entry is closed, which also writes a `Done` line with the note. The handoff points here: it does not copy them.
+- **One grammar, like the tickets.** Sections: `Description`, then `Risk`, `Scope`, `Todo`, `Outcome` only when they have something to say, then `Log`. Contracts, clauses and files are written as relative links (the tool adds them; the lint reads them back as plain names). `Scope` is a list (the files or folders; required for `uncontracted`). `Todo` is what is left (`--todo "..."`, empty to clear; emptied at the closing). `Outcome` appears when the entry is closed (`Closed completed: <where it went>`). What was done is a `done` line of the Log (`outside edit --done "..."`), the same `time · actor · event · detail` form as the tickets, and one kind of date everywhere (`YYYY-MM-DDTHH:MM`). `outside upgrade` rewrites the entries of the older forms. The stages point here: they do not copy it.
 - **Edit it.** With `contract-tools outside add|edit|status|close|reopen|list`: every change adds a line to the Log. A `Description` is always required, a `Risk` from the moment the entry is `open`.
 - **Re-contracting.** `recontract` reads the register. Each `open` entry is either encoded in a contract or accepted as excluded (added to **Excluded**), then closed `completed` with the note naming where; a dropped idea is closed `not_planned`.
 - **No forgotten drift.** Every entry stays visible until it is dealt with. A file that no contract enforces must be recorded as `uncontracted`; the lint fails until it is, and `which-contracts`/`find` exit 3 with `OFF CONTRACT`.
+
+## Stages
+
+The work is divided into **stages**: a stage is a piece of the work with a summary, its goals and how far each is, the contracts it holds locked, and the log of its sessions and steps (conversations with an agent, or subagents) that worked on it. It replaces the handoff of the first versions: the stage is what a session passes on to the next. One file each, in `stages/`, named `<name>.md`. Keep stages lean: a stage small enough to hand to a subagent. An agent does not need to read the file: `stage brief <name>` prints the short card, and the commands below write to it.
+
+- **Name, order, relations.** The `name` is the identity (lowercase words with `-`, `parser-csv`); there are no numbers. The order is the `created` time. `related` lists the stages this one is related to, with no hierarchy (it solves a part of another, is a part of a bigger one, goes with it). It is optional, and nothing waits on it.
+- **The file** has the grammar of the tickets. Front matter: `name`, `status`, `created`, `started`, `ended`, `related`, `reason`. Then **Summary** (what the stage is and why), **Goals** (a table `# | Goal | How far`: the goal is fixed, "how far" is rewritten as the work goes, `stage progress`), **Contracts** (a table of the contracts it works on, as links, with the state of each lock: `not yet taken`, `held since <time>`, `released`) and **Log**, the one history, `- time · actor · event · detail`, whose events are `created`, `session_began`, `step` (written **as it is done**: `what → what it gave`), `progress`, `locked`, `unlocked`, `edited`, `session_ended` and `ended`. Sessions and steps are read from the log; the snapshots (git commits) are kept beside it in `stages/.snapshots/<name>.json`, out of sight.
+- **Status.** `planned` (not begun), `building` (a session is working on it), `complete`, `incomplete` (work is left: the next session `begin`s it again, or what is left goes to a new stage) or `abandoned` (with `reason:`). Nobody ticks anything: the one who closes it says which it is (`stage end --status`), comparing the goals with the steps, and the user confirms.
+- **Always dated.** `started` is the start of the first session, `ended` the moment it was closed; every line of the log has its time.
+- **Locks, to work in parallel.** A stage works on **contracts** (`--contract`, or `--file`: the contracts that govern the file or folder, never the root contract, which governs everything). At `stage begin` it takes a lock on each: if another stage that is building holds one, `begin` is refused and says by whom. Every file and folder a contract covers is locked with it, so the lock is only on contracts; take only the contracts the work needs, not one that covers much more than that. A lock is released when the stage ends (in any status). More contracts are added with `stage lock <name> <contract or file>`; a lock left by a session that died is removed with `stage unlock <name>`. Tickets and register entries are not locked.
+- **What the tool refuses.** The commands that write a contract (`clause`, `edge`, `files`, `root`, `contract`, `ticket new`) refuse when a stage other than the caller's holds its lock. The caller names its stage in the environment variable `CONTRACT_STAGE` (`stage begin` prints the line to use). Code files are not guarded by the tool: keeping to the contracts of the stage is the session's rule.
+- **Changes** are not stored: `stage changes <name>` computes them from the snapshots, grouped by what they are. Those inside the stage's contracts (their files, what they govern) are listed first; the rest are listed apart as not attributed (maybe another stage's).
+- **Changed while it is worked, with a warning.** `stage edit` on a stage that began prints a WARNING (the work already running was asked something else) and writes the change in the log. A closed stage can be altered too.
+- **How it uses git.** Only local git, never the network. At each session's start and end the tool takes a **snapshot** of the working tree (new files included; ignored ones not, except this workspace, which is always included even if `.gitignore` lists it): a commit kept under `refs/stages/<name>/` (not a branch, not pushed by `git push`, listed by `git for-each-ref refs/stages`). The tool never commits, pushes or fetches. The lock files are in `stages/.locks/`: do not commit them.
+- **Who writes it, and how.** The session asks the user first, one question at a time with its own proposal, until each stage's goals are clear (`staging`). Nothing is written from guesses.
+- **Parallel sessions.** `stage check` lists the locks held, the stages that name the same contract (the one begun second is refused while the first builds) and those that are independent and can go side by side.
+- **Goals reached, session over.** When the goals are reached, close the stage (`stage end --status complete`): the next work is a new stage, ideally in a new session (or a subagent).
 
 ## Supporting documentation
 
@@ -356,17 +373,26 @@ One script, `contract-tools.py` in the tests folder, run from the project root. 
 | `outside add <name> --type idea\|decision\|requirement\|uncontracted --description D [--risk R] [--scope S] [--status draft\|open] [--done D] [--todo T]` | Adds an entry file to `off_contract/` (an idea starts as `draft`, the others `open`, which needs a Risk); `edit` changes it, `status <name> draft\|open` moves it, `edit <name> --done D --todo T` records what was handled and what is left, `close <name> --resolution completed\|not_planned --note N` closes it, `reopen` reopens it, `list [--all]` prints them, `init` creates the folder, `migrate` turns an old `off_contract.md` and `T-off_contract` into entry files, `sync` regenerates the index; every change is logged |
 | `doc new <name> --kind report\|research\|use-case\|reference --title T [--supports a,b] [--status draft] [--folder F]` | Creates `docs/<name>.md` (or `docs/<folder>/<name>.md`) with the front matter; `doc list` prints the index. The prose is written by hand. |
 | `scope add\|clear\|list` | Keeps `scope.txt` |
-| `quote <contract>#<clause>` or `quote --all <contract>` | Prints the exact text of a clause as a quote, with the `path:line` of the contract. `--chat` is for a chat reply: the reference is a markdown link that opens the contract rendered; never use it in a ticket, handoff or contract |
+| `quote <contract>#<clause>` or `quote --all <contract>` | Prints the exact text of a clause as a quote, with the `path:line` of the contract. `--chat` is for a chat reply: the reference is a markdown link that opens the contract rendered; never use it in a ticket, stage or contract |
 | `find <words>` | Searches clauses, purposes, notes and tickets for the words; each hit is printed as a quote. Exit 3 (`OFF CONTRACT`) when nothing matches |
 | `which-contracts <path>...` or `--changed` | The contracts that govern each file, with their clauses as quotes. Exit 3 (`OFF CONTRACT`) for a file no contract governs; `EXCLUDED` for one the Configuration leaves out. `--changed` checks the files changed since `HEAD` and the untracked ones |
-| `check-quotes [file...]` | Checks every quote block in contracts, tickets, handoffs, supporting documents and this README against the contracts. The lint runs it on all of them |
+| `check-quotes [file...]` | Checks every quote block in contracts, tickets, stages, supporting documents and this README against the contracts. The lint runs it on all of them |
 | `flow start <name>\|step <n> <title> [--of N]\|set [--name N] [--contract c#k] [--ticket T]\|stop` | Keeps the position of the flow in `flow.json` |
 | `header --file <path[:lines]> --why <note> ...` | Prints the position header from `flow.json` and the contracts; exit 3 and no header if a file is off contract |
 | `reply --contract <name>... --file <path>... --text <description> --option <proposal>...` | Prints the one fixed format of an in-contract reply: the description, a line, the numbered proposals, and at the bottom, after 📄, the contracts and files involved, one per line. Every contract name and every existing file path, also inside the description and the proposals, becomes a link that opens it. Works without a workspace too (nothing is then linked) |
 | `reply --outside <name> --text T --option P...` | Prints the descriptive out-of-contract reply: `⚠️ OUT OF CONTRACT`, the `Description` and `Risk` of the `off_contract` entry, the description, the numbered proposals. It informs, it does not block: the user may continue |
 | `summary` | Tickets by status and direction, scope, lint result, and whether anything is open |
 | `export [--out FILE]` | Writes as JSON the contracts (level, edges, files, `covers` (the one file or folder of a structural contract) and `path` (the contract's own file), Purpose, View), every clause with its verification, `Enforced on` and `covered-by`, the 🟣/🟡 citations of each View, the `off_contract` entries with their log, and the tickets with their log. Reads only, edits nothing; `contract-factory` draws it |
-| `handoff --stopped-at S [--why W --decisions D --next N --skills K]` | Writes the handoff file with the fixed sections, scope and tickets filled in |
+| `stage migrate` | Moves the handoffs of the first versions from `handoff/` into `stages/`, as they are (the lint leaves the files named by date alone) |
+| `stage upgrade` | Rewrites the stages of the previous format (Steps, Locks, Sessions) in the current one; the content is the same. `outside upgrade` does the same for the entries of `off_contract/`. |
+| `stage new <name> --summary S --goal G... [--contract c... --file f... --related NAME...]` | Writes a stage (`planned`): summary, goals and the contracts it will work on (what governs the files named is included) |
+| `stage list [--all]` / `show <name>` / `brief <name>` / `check [<name>]` | Lists the stages still open (all, with `--all`), prints one whole, prints its short card (summary, goals with progress, last steps, locks), or lists the locks and the stages that name the same contract |
+| `stage begin <name> [--note N]` | Takes the locks (refused if another building stage holds one), opens a session: start time, snapshot, the conversation's name; prints the `CONTRACT_STAGE` to use |
+| `stage did <name> "text" [--result R]` / `progress <name> <n or words> "text"` | Writes a step as it is done, or how far a goal is |
+| `stage lock <name> <contract or file>...` / `unlock <name> [contract...]` | Takes more locks (refused if held), or releases them (all by default) |
+| `stage changes <name>` | What the stage's sessions changed, from the snapshots, those inside its contracts apart from the rest |
+| `stage end <name> --status complete\|incomplete\|abandoned [--summary S --reason R]` | Ends the session and the stage and releases the locks: end time, snapshot. The status is said by whoever closes it |
+| `stage edit <name> [--summary S --goal G --drop-goal N --drop-step N --contract c --file f --related NAME --why W]` | Changes a stage; if it began, it warns and writes the change in the log |
 
 ## Quotes and position
 
@@ -377,7 +403,7 @@ quote — auth_session#session_expires (contracts/auth_session.md:42)
 > The token expires after 15 minutes.
 ```
 
-The text under `>` must be the clause's exact text; it may end with `…` only if what is kept is identical. The lint (`check-quotes`) fails a quote in a contract, ticket, handoff, supporting document or this README whose reference does not exist or whose text differs, naming the file and line of the quote. A paraphrase is not a quote and is not written in this form. The line number is where the clause was when the quote was printed: it is not checked, because editing a contract moves lines.
+The text under `>` must be the clause's exact text; it may end with `…` only if what is kept is identical. The lint (`check-quotes`) fails a quote in a contract, ticket, stage, supporting document or this README whose reference does not exist or whose text differs, naming the file and line of the quote. A paraphrase is not a quote and is not written in this form. The line number is where the clause was when the quote was printed: it is not checked, because editing a contract moves lines.
 
 Every reply of the agent about the system is printed by `contract-tools reply`, and has one of two forms and no other rule of form.
 

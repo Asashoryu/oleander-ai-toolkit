@@ -23,14 +23,14 @@ change contracts (grilling) → parity check → tickets → Mr. Wolf resolves c
 - `mr-wolf`: resolves code tickets one at a time
 - `mattpocock-skills:grilling` (external, used by `restructure` and `recontract`)
 - `off-contract`: keeps the `off_contract/` register complete (adds and edits its entries); automatic from this flow, or called by the user
-- `contract-handoff`: records where the flow stopped
+- `staging`: passes the work on through stages: closes the one a session worked on and writes the next ones, asking the user what each must reach, several at once if they do not clash
 - `contract-tools.py` (in the tests folder): the script that lints, verifies, writes every ticket, the `off_contract` register and every structured part of a contract, regenerates the links, `INDEX.md` and the docs index, keeps the scope and the position of the flow, prints quotes and the position header, searches contracts, and writes the handoff. Skills call it; they do not edit those parts by hand.
 
 The external skill comes from Matt Pocock's skills and must be installed beforehand.
 
 ## Workspace
 
-All state lives in the workspace (contracts in one flat folder with a generated `INDEX.md`, the `off_contract/` register, supporting documentation under `docs/` with its generated index, tickets, handoffs, and a README with the configuration and formats) and in the configured tests folder. Every skill reads it from there. Handoffs are always written to `<workspace>/handoff/`. Supporting documentation is evidence, not an obligation: a decision or a requirement lives in a contract or in `off_contract/`, never only in a document.
+All state lives in the workspace (contracts in one flat folder with a generated `INDEX.md`, the `off_contract/` register, supporting documentation under `docs/` with its generated index, tickets, stages, and a README with the configuration and formats) and in the configured tests folder. Every skill reads it from there. Stages (and the handoffs of older versions) are always written to `<workspace>/stages/`. Supporting documentation is evidence, not an obligation: a decision or a requirement lives in a contract or in `off_contract/`, never only in a document.
 
 ## While the flow is active
 
@@ -54,9 +54,9 @@ Every word of yours about the system rests on a contract's words.
   > The token expires after 15 minutes.
   ```
 
-  In tickets, handoffs and contracts use the plain form above, without `--chat`.
+  In tickets, stages and contracts use the plain form above, without `--chat`.
 
-  The text must be the clause's exact text; it may be cut with `…` only if what is kept is identical. In tickets, handoffs and contracts the lint (`check-quotes`) rejects a quote that differs from its contract. In chat nothing checks it for you, so use the tool's output.
+  The text must be the clause's exact text; it may be cut with `…` only if what is kept is identical. In tickets, stages and contracts the lint (`check-quotes`) rejects a quote that differs from its contract. In chat nothing checks it for you, so use the tool's output.
 - **Names are words.** Contracts, clauses and tickets are named with words (`auth_session#session_expires`, `T-timeout_too_long`); never refer to them by number or code.
 
 ### Reply format
@@ -144,10 +144,11 @@ Do not present an off-contract decision as if a clause allowed it, and do not le
 The flow is strict because it contracts other workflows, which may be as flexible inside as they like. These rules do not bend:
 
 - **No discrepancy is forgotten.** Every difference between a contract and the code, found by any skill or by the statement check, becomes a ticket the moment it is found, without asking. The user may change its direction or close it as `obsolete` with a reason; they cannot have it not opened. The project is not stable while a ticket is `open` or `rerouted`, or while `off_contract/` has entries.
-- **Tertium non datur.** Every decision, requirement, constraint or idea discussed in the project is in a contract or in `off_contract/`: there is no third place. An idea still being explored is a `draft` entry there. Not the conversation, not a ticket, a handoff, a document under `docs/`, a code comment or a memory: those can only point to where it is recorded. `off_contract/` is mandatory in every workspace and always at `<workspace>/off_contract.md` (the lint fails if it is missing: `outside init` creates it). Invoke `off-contract` for this: it checks what was said against the two places and records what is in neither (encode it with `recontract`, or it adds the entry with its risk). It runs when the user raises an idea, decision or requirement that is not going into a contract now, at the end of step 2, after a parity check that printed `OFF CONTRACT`, and before every `contract-handoff`. The user can also call it by hand (`/off-contract`).
+- **Tertium non datur.** Every decision, requirement, constraint or idea discussed in the project is in a contract or in `off_contract/`: there is no third place. An idea still being explored is a `draft` entry there. Not the conversation, not a ticket, a handoff, a document under `docs/`, a code comment or a memory: those can only point to where it is recorded. `off_contract/` is mandatory in every workspace and always at `<workspace>/off_contract.md` (the lint fails if it is missing: `outside init` creates it). Invoke `off-contract` for this: it checks what was said against the two places and records what is in neither (encode it with `recontract`, or it adds the entry with its risk). It runs when the user raises an idea, decision or requirement that is not going into a contract now, at the end of step 2, after a parity check that printed `OFF CONTRACT`, and before every `staging`. The user can also call it by hand (`/off-contract`).
 - **Out of contract is allowed, but recorded.** A decision outside the contracts, including a change to governed code the user wants now, is allowed. Record it in `off_contract/` with `outside add` and use the out-of-contract reply: it states the risk of desynchronization, and the user may continue now or in batch. Never present it as if a clause allowed it, and never leave it only in the conversation. The parity check still opens the code ticket for the contract/code mismatch; the register holds the intent to re-contract.
 - **Inside the contracts, code is never edited directly.** A request to change code that a clause governs becomes a requirement first (`recontract`), then a code ticket, then `mr-wolf` at step 5. Requests on excluded files are done normally. The only way out of the flow is the user stopping it, which writes a handoff.
-- **Structure goes through the tool.** Tickets, clauses, edges, scope and handoff are written only with `contract-tools`; you write prose. The entries of `off_contract/` are changed with `outside` (each change is logged). The lint catches anything left inconsistent.
+- **The goals end the session.** Write each step of the stage you work on as you do it (`contract-tools stage did <name> "what you did" --result "what it gave"`; `stage progress` says how far a goal is): steps describe, they are not a plan to tick. Read the stage with `stage brief <name>`, not the file. If the work shows the goals or the ground were wrong, change them with `stage edit --why` (the tool warns and writes it as a step) and tell the user. When you judge the goals reached, say so to the user and, once they agree, invoke `staging` (close the stage with its status, then write the stages that follow after asking the user) and **recommend a new session for each next stage** instead of carrying on here. The stage holds locks on its contracts: work outside them stops the session, which takes them with `stage lock` (refused if another stage holds them) or tells the user.
+- **Structure goes through the tool.** Tickets, clauses, edges, scope and stages are written only with `contract-tools`; you write prose. The entries of `off_contract/` are changed with `outside` (each change is logged). The lint catches anything left inconsistent.
 - **Keep your place.** Run `contract-tools summary` when the flow starts and after every step, and read its state instead of rereading all tickets. The scope is kept in `scope.txt` (`contract-tools scope add`) and the position in `flow.json` (`contract-tools flow`), not in your memory.
 
 ### Other rules
@@ -158,7 +159,7 @@ The flow is strict because it contracts other workflows, which may be as flexibl
 ## Steps
 
 ### 0. Locate the workspace
-- Once the workspace is found, run `contract-tools flow start contract-flow`; at every step below, `flow step <n> <title> --of 6`, and `flow set --name <skill>` whenever you invoke a skill, so the header names the skill at work. `contract-handoff` ends the flow with `flow stop`.
+- Once the workspace is found, run `contract-tools flow start contract-flow`; at every step below, `flow step <n> <title> --of 6`, and `flow set --name <skill>` whenever you invoke a skill, so the header names the skill at work. `staging` ends the flow with `flow stop`.
 - Look for `Contract-flow workspace: <path>` in `CLAUDE.md`/`AGENTS.md`, then for a `README.md` containing `<!-- contract-flow-workspace -->`. Show the user what you found and ask them to confirm.
 - **Tool version.** Run `python3 -I <tests folder>/contract-tools.py --version` and the same on the copy shipped in the `templates/` folder of the `reinit` skill. If the project has no `contract-tools.py` (an old `contract-lint.py`), the command fails, or the number is lower, say that the workspace is out of date and offer `reinit` in update mode before anything else. If the user declines, continue, and say that the checks may not match this workflow.
 - If none exists, invoke `reinit`. Then:
@@ -168,7 +169,9 @@ The flow is strict because it contracts other workflows, which may be as flexibl
 - If a skill stops because the job belongs to another one (shape: `restructure`; content: `recontract`; documenting code: `contractualize`), invoke that one.
 
 ### 1. Resume
-- Run `contract-tools summary`, and read the most recent file in `<workspace>/handoff/`. Tell the user where the flow stopped and what comes next, then ask what to do:
+- Run `contract-tools summary` and `contract-tools stage list`, and, if the project has older handoffs (files named by date in `<workspace>/stages/`), read the most recent one. Tell the user where the work stands: the stages building, planned or incomplete.
+- **The session works on a stage.** If the user names one (a name such as `parser-csv`, or "begin `parser-csv`"), run `contract-tools stage begin <name> --note "<a name for this conversation>"`: it takes the locks on the stage's contracts and opens a session (its line, with its start time); if a lock is held by another stage it refuses: say so and ask the user before going on. From then on run contract-tools with `CONTRACT_STAGE=<name>` (define `CT="CONTRACT_STAGE=<name> python3 -I <tool>"`): the tool refuses to write a contract that another stage holds. Read `stage brief <name>`: its goals are the goals of this session, and its contracts the only ground it works on. If stages are waiting and none is named, show `stage check` (which can start now, side by side) and ask which one this session takes, or whether to divide the work into stages first (`staging`). If there is no stage and the task is more than a small change, ask the user what it must reach and write it (`staging`, *Ask first*, then `stage new`, `stage begin`), so that the goal is explicit and a parallel session can be checked against it.
+- Then ask what to do:
   - continue from there (open tickets → step 4)
   - start from a new requirement (step 2)
   - contract existing code (`contractualize`, then step 3)
@@ -187,14 +190,14 @@ The flow is strict because it contracts other workflows, which may be as flexibl
 - **Invoke:** `parity-check` with the tracked scope (or what the user named).
 - It first sweeps the tickets and runs the lint: a contract that fails goes to `recontract` (step 2) before anything else is checked on it. Then it opens a ticket for every discrepancy, without asking, records every file no leaf enforces in `off_contract/` (`outside add --kind uncontracted`), and lists contract gaps. Offer `contractualize` for each off-contract file and `recontract` for each gap or off-template contract (a gap gets its clause, a failing stub and its ticket together).
 - If the check printed `OFF CONTRACT`, or the user discussed things that are in no contract, invoke `off-contract` before declaring anything stable.
-- If a full check finds nothing, `contract-tools summary` shows no open or rerouted ticket and no `off_contract/` entry is `open`, the project is **stable**: invoke `contract-handoff`, tell the user and stop. If a scoped check finds nothing, say so and offer a full check.
+- If a full check finds nothing, `contract-tools summary` shows no open or rerouted ticket and no `off_contract/` entry is `open`, the project is **stable**: invoke `staging`, tell the user and stop. If a scoped check finds nothing, say so and offer a full check.
 
 ### 4. 🛑 Tickets are open
 - Show `contract-tools summary`. Ask the user:
   - resolve them, or stop here
   - for code tickets: Mr. Wolf interactive (you choose each solution), automatic (his recommendation, stopping only on alarm) or autonomous alarm (never stops)
   - sequential (default) or parallel
-- If they stop, invoke `contract-handoff` and end.
+- If they stop, invoke `staging` (close the stage; it ends `incomplete` if work is left) and end.
 
 ### 5. Resolve code tickets
 - **Invoke:** `mr-wolf` on each `open` ticket with direction `code`, passing the ticket as its document, and tell it:
@@ -209,4 +212,4 @@ The flow is strict because it contracts other workflows, which may be as flexibl
 - Run `contract-tools summary`. If any tickets have direction `contract` / `escalate` or status `rerouted`, go to step 2 with them.
 - Otherwise go to step 3 with the tracked scope (`contract-tools scope list`).
 
-Invoke `contract-handoff` whenever the user stops the flow (it runs `contract-tools handoff`, writing to `<workspace>/handoff/`), so `/contract-flow` can resume it in a new session.
+Invoke `staging` whenever the user stops the flow (it closes the stage with `contract-tools stage end`, writing in `<workspace>/stages/`), so `/contract-flow` can resume it in a new session.

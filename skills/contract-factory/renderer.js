@@ -33,7 +33,33 @@
   const shape = c => c.kind !== "structural" ? ["c", "concettuale", "cpt"] : isDir(c) ? ["s", "strutturale", "dir"] : ["s", "strutturale", "doc"];
 
   // ------------------------------------------------------------------ markdown
-  const contractOf = href => { const m = /([a-z0-9_]+)\.md(?:#|$)/.exec(href || ""); return m && C[m[1]] ? m[1] : null; };
+  // where a link leads from the file it is written in: "../a/b.pdf" written in "x/y/z.md" is "x/a/b.pdf". A link that
+  // climbs out of the project, or a path from the root ("/…"), stays as written
+  const resolvePath = (base, href) => {
+    let h = String(href || ""), tail = "";
+    const cut = /[?#].*$/.exec(h);
+    if (cut) { tail = cut[0][0] === "#" ? cut[0] : ""; h = h.slice(0, cut.index); }
+    try { h = decodeURIComponent(h); } catch (e) { /* as written */ }
+    if (!h) return base + tail;
+    if (h[0] === "/" || /^file:/i.test(h)) return h + tail;
+    const out = String(base || "").split("/").slice(0, -1);
+    for (const part of h.split("/")) {
+      if (part === "" || part === ".") continue;
+      if (part !== "..") { out.push(part); continue; }
+      if (!out.length) return href;
+      out.pop();
+    }
+    return out.join("/") + tail;
+  };
+  // the contract a link names: "other.md" (a name), or a path that really is that contract's file
+  const contractOf = (href, base) => {
+    const m = /([a-z0-9_]+)\.md(?:#|$)/.exec(href || "");
+    if (!m || !C[m[1]]) return null;
+    const bare = String(href).split("#")[0];
+    if (!bare.includes("/")) return m[1];
+    const mine = C[m[1]].path;
+    return mine === resolvePath(base, href).split("#")[0] || mine === bare.replace(/^\.\//, "") ? m[1] : null;
+  };
   // 🟣 parent#clause (a clause of the parent enforced here) and 🟡 this#clause (its own): the mark becomes a colour and the
   // text keeps only the clause name, the full name being the hover. The markdown of the contract is not changed
   const CITE = /(🟣|🟢|🟡)\s*(?:\[`([a-z0-9_]+)#([a-z0-9_]+)`\]\([^)]*\)|`([a-z0-9_]+)#([a-z0-9_]+)`)/g;
@@ -100,7 +126,7 @@
     h += `<h3>Clausole · ${c.clauses.length}</h3><div class="clauses">${c.clauses.map(k => clauseHTML(k)).join("")}</div>`;
     if (c.notes) h += `<h3>Note</h3><div class="md notes">${md(c.notes)}</div>`;
     const ts = tByC[id] || [];
-    if (ts.length) h += `<h3>Ticket · ${ts.filter(isOpen).length} aperti su ${ts.length}</h3><div class="tkts">${ts.sort((a, b) => isOpen(b) - isOpen(a)).map(ticketHTML).join("")}</div>`;
+    if (ts.length) h += `<h3>Ticket · ${ts.filter(isOpen).length} aperti su ${ts.length}</h3><div class="tkts">${ts.sort((a, b) => isOpen(b) - isOpen(a) || ((b.log[0] || {}).time || "").localeCompare((a.log[0] || {}).time || "")).map(ticketHTML).join("")}</div>`;
     if (inner.length) h += `<h3>Contratti figli · ${inner.length}</h3><div class="kids">${inner.map(ch => boxHTML(ch, path + "/" + ch, id)).join("")}</div>`;
     return h + `</div>`;
   }
@@ -270,7 +296,7 @@
   }
 
   // a link in the text: a web address opens in a new tab; "#clauses" and "#notes" lead inside the contract (to the clause
-  // or the term the link names); "other.md" to that contract; a path to another file goes nowhere
+  // or the term the link names); "other.md" to that contract; a path to another file opens in the preview
   const LINKS = ".md a, .purpose a", WEB = /^(https?:\/\/|mailto:)/i;
   const label = el => el.textContent.replace(/[`*]/g, "").trim();
   function follow(e, a) {
@@ -278,12 +304,17 @@
     if (WEB.test(href)) { a.target = "_blank"; a.rel = "noopener noreferrer"; return; }  // the browser opens it
     e.preventDefault();
     const body = a.closest("[data-body]"), here = body && body.dataset.body, reader = a.closest("#gpanel");
+    const base = here && C[here] ? C[here].path : "";
     if (href === "#notes") {
       const notes = body && body.querySelector(":scope > .md.notes"); if (!notes) return;
       const term = label(a).toLowerCase(), row = [...notes.querySelectorAll("tr")].find(r => r.cells[0] && label(r.cells[0]).toLowerCase() === term);
       return flash(row || notes);
     }
-    const cid = href.startsWith("#") ? here : contractOf(href); if (!cid || !C[cid]) return;
+    const cid = href.startsWith("#") ? here : contractOf(href, base);
+    if (!cid || !C[cid]) {  // another file of the project: the preview (live page only)
+      if (href && !href.startsWith("#") && !/^[a-z][a-z0-9+.-]*:/i.test(href) && window.__live) window.__live.preview(resolvePath(base, href));
+      return;
+    }
     const named = a.dataset.cite || (/([a-z0-9_]+#[a-z0-9_]+)/.exec(a.textContent) || [])[1];
     const target = K[named] ? named : K[cid + "#" + label(a)] ? cid + "#" + label(a) : cid;
     const row = K[target] && K[target].contract === here && body.querySelector(`:scope > .clauses > .cl[data-k="${CSS.escape(target)}"]`);
@@ -375,46 +406,73 @@
     document.title = D.project + " · contratti";
     rendered();
   }
-  // ------------------------------------------------------------------ off contract: the register in a panel on the right
-  // a button next to the agent's opens the list of every entry; one entry is open at a time, whole: another opens and the one before closes,
-  // and a second click closes it too
-  let offOpen = "";
-  const offBtn = $("#offbtn"), offPanel = $("#offpanel");
-  const offShut = () => { offPanel.classList.remove("open"); offBtn.setAttribute("aria-expanded", "false"); };
+  // ------------------------------------------------------------------ off contract: the register, listed like the stages
+  // one row per entry (name, state, kind, date, the first line of what it says); a click opens the entry's file in the preview, as any file
+  const offBtn = $("#offbtn");
+  // the file of an entry: its `path` from the export, or (an export of an older tool) beside the contracts: <workspace>/off_contract/O-<name>.md
+  const offPath = e => {
+    if (e.path) return e.path;
+    const c = Object.values(C).find(x => x.path && /\/[^/]+\.md$/.test(x.path));
+    return c ? c.path.replace(/\/[^/]+\/[^/]+$/, "") + "/off_contract/O-" + e.name + ".md" : "";
+  };
+  function offRow(e) {
+    const path = offPath(e);
+    const b = document.createElement("button"); b.className = "stg"; b.dataset.file = path; b.title = path || e.name;
+    const name = Object.assign(document.createElement("span"), { className: "sn", textContent: e.name });
+    const st = Object.assign(document.createElement("span"), { className: "pill " + e.status, textContent: e.status });
+    b.append(name, st);
+    b.append(Object.assign(document.createElement("small"), { textContent: [e.type, (e.created || "").replace("T", " "), e.resolution ? e.resolution.replace("_", " ") : ""].filter(Boolean).join(" · ") }));
+    if (e.description) b.append(Object.assign(document.createElement("span"), { className: "sg", textContent: e.description.split("\n")[0] }));
+    return b;
+  }
+  // ------------------------------------------------------------------ tickets: the ones still open, listed like the stages and the register
+  function tktRow(t) {
+    const b = document.createElement("button"); b.className = "stg"; b.dataset.file = t.path || ""; b.title = t.path || t.id;
+    b.append(Object.assign(document.createElement("span"), { className: "sn", textContent: t.title && t.title !== t.id ? `${t.id} · ${t.title}` : t.id }),
+             Object.assign(document.createElement("span"), { className: "pill " + t.status, textContent: t.status }));
+    const first = t.log && t.log[0] ? String(t.log[0].time || "").replace("T", " ") : "";
+    b.append(Object.assign(document.createElement("small"), { textContent: [t.direction, t.contract ? t.contract + (t.clause ? "#" + t.clause : "") : "", first].filter(Boolean).join(" · ") }));
+    if (t.problem) b.append(Object.assign(document.createElement("span"), { className: "sg", textContent: t.problem.split("\n")[0] }));
+    return b;
+  }
+  function drawTickets() {
+    const open = (D.tickets || []).filter(t => t.status === "open" || t.status === "rerouted");
+    $("#tktn").textContent = open.length;
+    const out = [], label = { open: "aperti", rerouted: "rimandati" };
+    ["open", "rerouted"].forEach(st => {
+      const mine = open.filter(t => t.status === st);
+      if (mine.length) out.push(Object.assign(document.createElement("h4"), { textContent: `${label[st]} · ${mine.length}` }), ...mine.slice().sort((a, b) => ((b.log[0] || {}).time || "").localeCompare((a.log[0] || {}).time || "")).map(tktRow));
+    });
+    if (!out.length) out.push(Object.assign(document.createElement("p"), { className: "empty", textContent: "Nessun ticket aperto: i contratti e il progetto coincidono." }));
+    $("#tktlist").replaceChildren(...out);
+  }
   function drawOff() {
     const all = D.off_contract;
     offBtn.hidden = !all;
     if (!all) return;
-    const n = all.filter(e => e.status === "open").length;
-    $("#offn").textContent = n; 
-    const order = { open: 0, draft: 1, closed: 2 }, label = { open: "aperte", draft: "bozze", closed: "storico" };
-    const scope = e => (e.scope === "-" ? [] : e.scope.split(/[,\s]+/).filter(Boolean)).map(x => C[x] ? `<a class="oc" data-go="${esc(x)}">${esc(C[x].name)}</a>` : `<code>${esc(x)}</code>`).join(" ");
-    const entry = e => {
-      const on = e.name === offOpen, res = e.resolution ? ` · ${e.resolution.replace("_", " ")}` : "";
-      return `<div class="oe ${e.status}${on ? " on" : ""}" data-n="${esc(e.name)}"><button class="oh" aria-expanded="${on}"><b>${esc(e.name)}</b><span class="ot">${esc(e.type)}</span><span class="os ${e.status}">${e.status}${res}</span></button>`
-        + (on ? `<div class="ob"><p>${esc(e.description)}</p>${e.risk ? `<h4>Rischio</h4><p>${esc(e.risk)}</p>` : ""}${scope(e) ? `<h4>Ambito</h4><p>${scope(e)}</p>` : ""}<h4>Storico</h4><ul>${e.log.map(l => `<li>${esc(l.replace(/^- /, ""))}</li>`).join("")}</ul></div>` : "") + `</div>`;
-    };
-    let h = "";
+    $("#offn").textContent = all.filter(e => e.status === "open").length;
+    const label = { open: "aperte", draft: "bozze", closed: "storico" }, out = [];
     ["open", "draft", "closed"].forEach(st => {
       const mine = all.filter(e => e.status === st).sort((a, b) => b.created.localeCompare(a.created));
-      if (mine.length) h += `<h4 class="og">${label[st]} · ${mine.length}</h4>` + mine.map(entry).join("");
+      if (mine.length) out.push(Object.assign(document.createElement("h4"), { textContent: `${label[st]} · ${mine.length}` }), ...mine.map(offRow));
     });
-    $("#offlist").innerHTML = h || `<p class="empty">Nessuna voce: tutto ciò che è stato discusso è nei contratti.</p>`;
+    if (!out.length) out.push(Object.assign(document.createElement("p"), { className: "empty", textContent: "Nessuna voce: tutto ciò che è stato discusso è nei contratti." }));
+    $("#offlist").replaceChildren(...out);
   }
-  offBtn.onclick = () => {
-    const open = !offPanel.classList.contains("open");
-    offPanel.classList.toggle("open", open); offBtn.setAttribute("aria-expanded", open);
-    if (open) $("#feed") && $("#feed").classList.remove("open");
-  };
-  document.addEventListener("click", e => {
-    if (e.target.closest("#feedbtn")) offShut();
-    const h = e.target.closest("#offlist .oh");
-    if (h) { const n = h.parentNode.dataset.n; offOpen = offOpen === n ? "" : n; drawOff(); return; }
-    const g = e.target.closest("#offlist [data-go]");
-    if (g) jump(g.dataset.go);
-  });
-  document.addEventListener("keydown", e => { if (e.key === "Escape" && offPanel.classList.contains("open")) offShut(); });
 
-  load(window.CONTRACT_DATA); drawTree(); drawOff();
-  window.__cf = { go, toggle, show, body: id => bodyHTML(id, id), diagrams, reload(data) { load(data); drawTree(); drawOff(); } };
+  // ------------------------------------------------------------------ the panels on the right: Stage, Off contract, Tickets; one open at a time, over the page
+  const PANELS = { filesbtn: "filespanel", offbtn: "offpanel", tktbtn: "tktpanel", stagesbtn: "stagepanel" };
+  function openPanel(id, keepOpen) {
+    Object.entries(PANELS).forEach(([b, p]) => {
+      const el = $("#" + p), on = p === id && (keepOpen || !el.classList.contains("open"));
+      el.classList.toggle("open", on);
+      const btn = $("#" + b); if (btn) btn.setAttribute("aria-expanded", String(on));
+    });
+    window.dispatchEvent(new Event("cf-panel"));
+  }
+  document.addEventListener("click", e => { const b = e.target.closest("#filesbtn, #offbtn, #tktbtn, #stagesbtn"); if (b) openPanel(PANELS[b.id]); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !e.defaultPrevented) openPanel(""); });
+
+  load(window.CONTRACT_DATA); drawTree(); drawOff(); drawTickets();
+  window.__cf = { openPanel, resolvePath, go, toggle, show, body: id => bodyHTML(id, id), diagrams, reload(data) { load(data); drawTree(); drawOff(); drawTickets(); } };
 })();

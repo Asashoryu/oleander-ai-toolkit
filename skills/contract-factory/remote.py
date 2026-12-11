@@ -3,9 +3,12 @@
 Nothing the other computer sends is run here. The page is built by this computer, with its own scripts, under a
 policy that runs only those; from the other one come the data of the contracts, its events and its answers, each
 passed on with a content type fixed here. So whoever we can enter cannot enter us through what it shows.
+The one exception is a page of their project opened on its own (`site/`): it runs, but sandboxed with no origin of ours, with no cookie, and
+it can reach nothing but its own files (no other address, no form, no popup).
 """
 import http.client
 import re
+import urllib.parse
 
 import access
 import peers
@@ -45,9 +48,15 @@ class Remote:
                                 (("Content-Security-Policy", policy), ("Referrer-Policy", "no-referrer")))
             if rest == "events":
                 return self.stream(h, link, base + rest + query)
-            if rest in ("history", "ref", "refs"):
+            if rest in ("history", "ref", "refs", "stages"):
                 with peers.call(link["url"], base + rest + query, key=link["key"], timeout=30) as r:
                     return h.answer(200, r.read(MAX_ANSWER), "application/json; charset=utf-8", (("X-Content-Type-Options", "nosniff"),))
+            if rest.startswith("site/"):  # a page of their project with its own files: it stays sandboxed, as they serve it
+                with peers.call(link["url"], base + urllib.parse.quote(urllib.parse.unquote(rest)) + query, key=link["key"], timeout=60) as r:
+                    kind = r.headers.get("Content-Type") or "application/octet-stream"
+                    return h.answer(200, r.read(refs.MAX_VIEWED), kind, (
+                        ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("Access-Control-Allow-Origin", "*"),
+                        ("Content-Security-Policy", "sandbox allow-scripts; default-src 'self' data: blob:; connect-src 'self'; form-action 'none'")))
             if rest == "raw":
                 with peers.call(link["url"], base + rest + query, key=link["key"], timeout=60) as r:
                     kind = (r.headers.get("Content-Type") or "").split(";")[0]

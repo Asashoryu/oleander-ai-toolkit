@@ -38,6 +38,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.append(str(HERE))  # -I leaves the script's folder out; last, so it shadows nothing
 import characters  # noqa: E402
 import claude_sessions  # noqa: E402
+import pi_sessions  # noqa: E402
 import access  # noqa: E402
 import hub  # noqa: E402
 import registry  # noqa: E402
@@ -562,6 +563,7 @@ class Agents:
         self.extra = set()  # transcripts outside the project's folder: agents working below it, or chosen in the chat
         self.ids = {}  # conversation id -> its transcript
         self.oc = OpenCode(root, live)
+        self.pi = pi_sessions.Pi(root, live, {"short": short, "full": full, "TEST": TEST, "FAIL": FAIL, "CONFUSED_FAILS": CONFUSED_FAILS})
 
     def events(self, rec, session):
         side = bool(rec.get("isSidechain"))
@@ -675,7 +677,11 @@ class Agents:
         if session:
             found += [f for f in list(self.extra) if f.stem.startswith(session) and f.is_file()]
         main = max(found, key=lambda f: f.stat().st_mtime) if found and not session.startswith("ses_") else None
-        if other and (not main or other[2] > main.stat().st_mtime):
+        pif = None if session.startswith("ses_") else self.pi.find(session)
+        newest = max((x for x in (main, pif) if x), key=lambda f: f.stat().st_mtime, default=None)
+        if pif and newest == pif and not (other and other[2] > pif.stat().st_mtime):
+            ident, title, agent, items = self.pi.ident(pif)[:8], "", "pi", self.pi.messages(pif)
+        elif other and (not main or other[2] > main.stat().st_mtime):
             ident, title, _, items = other
             agent = "opencode"
         elif main:
@@ -742,6 +748,10 @@ class Agents:
                 new += self.oc.poll()  # nothing without its database
             except (sqlite3.Error, ValueError, OSError):
                 pass
+            try:
+                new += self.pi.poll()  # nothing without its sessions folder
+            except (ValueError, OSError):
+                pass
             if new:
                 with self.live.cond:
                     self.live.agent += new
@@ -752,6 +762,16 @@ class Agents:
 def linker(adapter, follower):
     """For the control bar: the conversation an agent is in, as the events of the page name it."""
     def chat(session, peers):
+        if session["agent"] == "pi":
+            known = session.get("session_id")
+            if isinstance(known, str) and re.fullmatch(r"[0-9a-fA-F-]{8,64}", known) and follower.pi.follow(known):
+                return known[:8]
+            alone = not any(p["agent"] == "pi" and p["id"] != session["id"] and set(p["dirs"]) & set(session["dirs"]) for p in peers)
+            ident = follower.pi.session_of(session["dirs"], alone)
+            if ident:
+                follower.pi.follow(ident)
+                return ident[:8]
+            return None
         if session["agent"] == "opencode":
             known = session.get("session_id")
             if isinstance(known, str) and known.startswith("ses_"):

@@ -25,14 +25,16 @@ Skills and workflows for Claude Code. Terms are defined in [CONTEXT.md](CONTEXT.
 
 ```bash
 git clone https://github.com/asashoryu/oleander-ai-toolkit.git ~/oleander-ai-toolkit
-~/oleander-ai-toolkit/setup.sh                                    # global: ~/.claude/skills
+~/oleander-ai-toolkit/setup.sh                                    # global: ~/.claude/skills (Claude Code)
+~/oleander-ai-toolkit/setup.sh --harness pi                       # Pi: ~/.pi/agent/skills
 ~/oleander-ai-toolkit/setup.sh --target <project>/.claude/skills  # single project
 ```
 
-On Windows run `powershell -ExecutionPolicy Bypass -File ~\oleander-ai-toolkit\setup.ps1`, with `-Target`, `-Copy`, `-Update`, `-Uninstall`.
+On Windows run `powershell -ExecutionPolicy Bypass -File ~\oleander-ai-toolkit\setup.ps1`, with `-Harness`, `-Target`, `-Copy`, `-Update`, `-Uninstall`.
 
 | Option | Effect |
 |---|---|
+| `--harness H` | `claude` (default), `pi`, `agents` (the shared `~/.agents/skills`), or `all` (claude and pi). See [docs/harness.md](docs/harness.md). |
 | `--copy` | Copy instead of link. Use it for projects shared through git: links point to your local clone. |
 | `--update` | `git pull`, then reinstall. |
 | `--uninstall` | Remove only what the script installed. |

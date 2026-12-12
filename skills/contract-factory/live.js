@@ -259,7 +259,7 @@
   }
   const btext = dock.querySelector(".btext"), bmeta = dock.querySelector(".bmeta"), blog = dock.querySelector(".blog");
   const VERB = { Read: "read", Grep: "read", Glob: "read", Edit: "edit", Write: "edit", MultiEdit: "edit", NotebookEdit: "edit",
-    read: "read", grep: "read", glob: "read", edit: "edit", write: "edit", multiedit: "edit" };  // the second line: opencode
+    read: "read", grep: "read", glob: "read", find: "read", ls: "read", edit: "edit", write: "edit", multiedit: "edit" };  // the second line: opencode and Pi
   const bubble = dock.querySelector(".bubble");
   const history = {};
   // ---- markdown of what the agent writes. The text is not trusted (it can quote files and web pages): raw HTML is

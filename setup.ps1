@@ -1,19 +1,21 @@
 <#
 .SYNOPSIS
-  Installs oleander skills and workflows into the Claude Code skills directory.
+  Installs oleander skills and workflows into the skills directory of an agent harness.
 .DESCRIPTION
   Default: creates directory junctions (no admin needed), so edits in this repo are live.
   Also lists what it installed in the matching CLAUDE.md (~/.claude/CLAUDE.md or <project>/CLAUDE.md).
   -Copy      copy folders instead of linking
   -Uninstall remove only entries that this repo installed
   -Update    pull the latest changes from the repository, then install
-  -Target    install directory (default: ~/.claude/skills)
+  -Harness   claude (default: ~/.claude/skills), pi (~/.pi/agent/skills), agents (~/.agents/skills), or all (claude and pi)
+  -Target    install directory (overrides -Harness)
 #>
 param(
     [switch]$Copy,
     [switch]$Uninstall,
     [switch]$Update,
-    [string]$Target = (Join-Path $HOME '.claude\skills')
+    [ValidateSet('claude', 'pi', 'agents', 'all')][string]$Harness = 'claude',
+    [string]$Target = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,8 +24,22 @@ if ($Update) {
     if ($Uninstall) { throw '-Update cannot be combined with -Uninstall' }
     git -C $PSScriptRoot pull --ff-only
     if ($LASTEXITCODE -ne 0) { throw 'git pull failed' }
-    & $PSCommandPath -Copy:$Copy -Target $Target   # rerun the freshly pulled script
+    & $PSCommandPath -Copy:$Copy -Harness $Harness -Target $Target   # rerun the freshly pulled script
     return
+}
+if ($Harness -eq 'all' -and -not $Target) {   # one run per harness
+    foreach ($h in 'claude', 'pi') {
+        Write-Host "== $h"
+        & $PSCommandPath -Copy:$Copy -Uninstall:$Uninstall -Harness $h
+    }
+    return
+}
+if (-not $Target) {
+    $Target = switch ($Harness) {
+        'pi' { Join-Path $HOME '.pi\agent\skills' }
+        'agents' { Join-Path $HOME '.agents\skills' }
+        default { Join-Path $HOME '.claude\skills' }
+    }
 }
 $sources = @('skills', 'workflows') |
     ForEach-Object { Join-Path $PSScriptRoot $_ } |
@@ -77,11 +93,13 @@ foreach ($src in $sources) {
     $installed += $src
 }
 
-# CLAUDE.md that loads alongside the target: ~/.claude/CLAUDE.md, or <project>/CLAUDE.md for <project>/.claude/skills
+# the instructions file that loads alongside the target: CLAUDE.md for .claude\skills, AGENTS.md for .pi\agent\skills and .pi\skills
 $parent = (Resolve-Path (Join-Path $Target '..')).Path.TrimEnd('\')
 if ($parent -eq (Join-Path $HOME '.claude')) { $claudeMd = Join-Path $parent 'CLAUDE.md' }
 elseif ((Split-Path $parent -Leaf) -eq '.claude') { $claudeMd = Join-Path (Split-Path $parent) 'CLAUDE.md' }
-else { Write-Warning "$Target is not a .claude\skills folder, CLAUDE.md not updated"; return }
+elseif ($parent -eq (Join-Path $HOME '.pi\agent')) { $claudeMd = Join-Path $parent 'AGENTS.md' }
+elseif ((Split-Path $parent -Leaf) -eq '.pi') { $claudeMd = Join-Path (Split-Path $parent) 'AGENTS.md' }
+else { Write-Host "note: $Target has no instructions file to update (the skills are found by their descriptions)"; return }
 
 $start = '<!-- oleander-ai-toolkit:start -->'
 $end = '<!-- oleander-ai-toolkit:end -->'

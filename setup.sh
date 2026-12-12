@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# Installs oleander skills and workflows into the Claude Code skills directory.
+# Installs oleander skills and workflows into the skills directory of an agent harness.
 # Default: creates symlinks, so edits in this repo are live.
 # Also lists what it installed in the matching CLAUDE.md (~/.claude/CLAUDE.md or <project>/CLAUDE.md).
 #   --copy        copy folders instead of linking
 #   --uninstall   remove only entries that this repo installed
 #   --update      pull the latest changes from the repository, then install
-#   --target DIR  install directory (default: ~/.claude/skills)
+#   --harness H   claude (default: ~/.claude/skills), pi (~/.pi/agent/skills), agents (~/.agents/skills,
+#                 the shared Agent Skills folder), or all (claude and pi)
+#   --target DIR  install directory (overrides --harness)
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-target="$HOME/.claude/skills"
+target=""
+harness=claude
 mode=link
 update=0
 args=()
@@ -20,7 +23,8 @@ while [ $# -gt 0 ]; do
         --copy) mode=copy; args+=("$1") ;;
         --uninstall) mode=uninstall; args+=("$1") ;;
         --target) target="$2"; args+=("$1" "$2"); shift ;;
-        -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
+        --harness) harness="$2"; args+=("$1" "$2"); shift ;;
+        -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 1 ;;
     esac
     shift
@@ -30,6 +34,28 @@ if [ "$update" = 1 ]; then
     [ "$mode" = uninstall ] && { echo "--update cannot be combined with --uninstall" >&2; exit 1; }
     git -C "$repo" pull --ff-only
     exec "$repo/setup.sh" "${args[@]}"   # rerun the freshly pulled script
+fi
+
+if [ "$harness" = all ] && [ -z "$target" ]; then   # one run per harness
+    for h in claude pi; do
+        rest=(); skip=0
+        for x in "${args[@]}"; do
+            if [ "$skip" = 1 ]; then skip=0; continue; fi
+            [ "$x" = --harness ] && { skip=1; continue; }
+            rest+=("$x")
+        done
+        echo "== $h"
+        "$repo/setup.sh" --harness "$h" "${rest[@]}"
+    done
+    exit 0
+fi
+if [ -z "$target" ]; then
+    case "$harness" in
+        claude) target="$HOME/.claude/skills" ;;
+        pi) target="$HOME/.pi/agent/skills" ;;
+        agents) target="$HOME/.agents/skills" ;;
+        *) echo "unknown harness: $harness (claude, pi, agents, all)" >&2; exit 1 ;;
+    esac
 fi
 
 sources=()
@@ -93,14 +119,20 @@ for src in "${sources[@]}"; do
     installed+=("$src")
 done
 
-# CLAUDE.md that loads alongside the target: ~/.claude/CLAUDE.md, or <project>/CLAUDE.md for <project>/.claude/skills
+# the instructions file that loads alongside the target: CLAUDE.md for .claude/skills, AGENTS.md for .pi/agent/skills and .pi/skills
+# (the shared ~/.agents/skills has no instructions file: the harnesses that read it find the skills by their descriptions)
 parent="$(cd "$target/.." && pwd)"
-if [ "$parent" = "$(cd "$HOME" && pwd)/.claude" ]; then
+home="$(cd "$HOME" && pwd)"
+if [ "$parent" = "$home/.claude" ]; then
     claude_md="$parent/CLAUDE.md"
 elif [ "$(basename "$parent")" = .claude ]; then
     claude_md="$(dirname "$parent")/CLAUDE.md"
+elif [ "$parent" = "$home/.pi/agent" ]; then
+    claude_md="$parent/AGENTS.md"
+elif [ "$(basename "$parent")" = .pi ]; then
+    claude_md="$(dirname "$parent")/AGENTS.md"
 else
-    echo "warning: $target is not a .claude/skills folder, CLAUDE.md not updated" >&2
+    echo "note: $target has no instructions file to update (the skills are found by their descriptions)" >&2
     exit 0
 fi
 
@@ -130,7 +162,7 @@ fi
     echo "$start"
     echo "## oleander-ai-toolkit"
     echo
-    echo "Installed from \`$repo\`. Skills and workflows are invoked automatically when a request fits them; the user can also type the slash command."
+    echo "Installed from \`$repo\`. Skills and workflows are invoked automatically when a request fits them; the user can also type the slash command (`/name`; in Pi `/skill:name`)."
     echo
     for src in "${installed[@]}"; do
         name="$(basename "$src")"

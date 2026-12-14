@@ -989,3 +989,15 @@ html.still #chibi .btag{animation:none}
 #refprev .rec-log .ev-opened, #refprev .rec-log .ev-created, #refprev .rec-log .ev-session_began { color: #8a5a00; }
 #refprev .rec-table { width: 100%; }
 #refprev .rec-table th { background: #0000000d; text-align: left; }
+
+#refprev .rec-log li, #refprev .rec-log summary { display: flex; flex-wrap: wrap; gap: 1px 8px; align-items: baseline; }
+#refprev .rec-log li.has-body { display: block; }
+#refprev .rec-log .who { margin-left: auto; }
+#refprev .rec-log .dt, #refprev .rec-log .nodet { flex: 1 0 100%; }
+#refprev .rec-log summary { cursor: pointer; list-style: none; }
+#refprev .rec-log summary::-webkit-details-marker { display: none; }
+#refprev .rec-log summary::before { content: "\25B8"; font-size: 10px; opacity: .6; }
+#refprev .rec-log details[open] > summary::before { content: "\25BE"; }
+#refprev .rec-log .ses { font: 10px var(--mono); padding: 0 5px; border: 1px solid #0004; border-radius: 8px; opacity: .75; }
+#refprev .rec-log .nodet { font-size: 10px; opacity: .45; font-style: italic; }
+#refprev .rec-log .rec-body { margin: 4px 0 6px 14px; padding: 6px 10px; border-left: 2px solid #0002; background: #0000000a; font-size: 12px; }

@@ -35,7 +35,9 @@ Stop when you could hand the stage to someone who was not here.
 
 ## Write a stage
 
-`contract-tools stage new <name> --summary "..." --goal "..." (repeat) [--contract c --file f --related <stage>]`
+`contract-tools stage new <name> --summary "one line" --description-file <file> --goal "..." (repeat) [--contract c --file f --related <stage>]`
+
+- **The description is a handoff.** Write it in full sentences, as for someone who was not here: the context (what the project is, what led to this), what must be done and why, what is known and what is not, constraints, where to look. At least 200 characters; the tool refuses less. For a long text write it to a file and pass `--description-file` (or `-` for the standard input).
 
 - The name is lowercase words with `-`. The order is the creation time; there are no numbers.
 - **Check them together.** The command prints the stages that name the same contract; `contract-tools stage check` shows the locks held and which stages are independent and can go side by side. The stage begun second is refused while the first is building: tell the user and offer to wait, to split the ground, or to take a narrower contract.
@@ -43,12 +45,12 @@ Stop when you could hand the stage to someone who was not here.
 
 ## Hand a stage to a subagent
 
-A lean stage with clear goals can be carried out by a subagent, which also logs the steps and results. Give it the stage name and this: run `contract-tools stage begin <name> --note "subagent: <what>"` (it takes the locks and prints the `CONTRACT_STAGE` to set when running contract-tools); read `stage brief <name>`; work towards the goals; after each step, `stage did <name> "<what it did>" --result "<what it gave>"` and, when a goal moves, `stage progress <name> <n> "<how far it is>"`; at the end `stage end <name> --status complete|incomplete --summary "<what it did>"`, saying honestly whether the goals are reached. Stay on the stage's contracts; if it needs another, `stage lock <name> <contract>` (refused if another stage holds it). Stages that `stage check` shows as independent can go to subagents at the same time.
+A lean stage with clear goals can be carried out by a subagent, which also logs the steps and results. Give it the stage name and this: run `contract-tools stage begin <name> --note "subagent: <what>"` (it takes the locks and prints the `CONTRACT_STAGE` to set when running contract-tools); read `stage brief <name>`; work towards the goals; after each step, `stage did <name> --detail "<what it did, why, what came out, which files>" [--result "<what it gave>"]` (the first sentence of the detail is the title of the entry: make it say what was done) and, when a goal moves, `stage progress <name> <n> "<how far it is>"`; at the end `stage end <name> --status complete|incomplete --summary "<what it did>"`, saying honestly whether the goals are reached. Stay on the stage's contracts; if it needs another, `stage lock <name> <contract>` (refused if another stage holds it). Stages that `stage check` shows as independent can go to subagents at the same time.
 
 ## Close the stage you worked on
 
 1. **Register what was discussed.** Invoke `off-contract`, so every decision, requirement or idea of the session is in a contract or in `off_contract/`, never left to a stage or the conversation.
-2. **Compare the goals with the steps.** `stage brief <name>` and, if needed, `stage changes <name>`. Write how far each goal is (`stage progress`) and say to the user whether the goals are reached; the status is theirs to confirm.
+2. **Compare the goals with the steps.** `stage brief <name>` and, if needed, `stage changes <name>`. Write how far each goal is (`stage progress`: an `incomplete` stage cannot end while a goal has none) and say to the user whether the goals are reached; the status is theirs to confirm.
 3. **End the session.** `contract-tools stage end <name> --status complete|incomplete|abandoned --summary "<what THIS session contributed>"` (`abandoned` needs `--reason "<why>"`). The tool writes the end time and the snapshot, and releases the locks.
 4. **Say what is left.** An incomplete stage is resumed (`stage begin <name>`) or hands what is left to a new stage (`stage new <name2> --related <name>`), after asking.
 5. Then run `contract-tools flow stop`.

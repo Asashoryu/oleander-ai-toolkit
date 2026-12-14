@@ -441,7 +441,7 @@
   // stages, register entries and tickets share one grammar: front matter (state, dates, relations) and a Log of `time · actor · event · detail`.
   // The card draws the first as a row of chips under the title and the second as a timeline.
   const isRecord = path => /(^|\/)(stages\/[^/]+|off_contract\/O-[^/]+|tickets\/T-[^/]+)\.md$/.test(path || "");
-  function recordView(body, text) {
+  function recordView(body, text, path) {
     const fm = {}; ((/^---\n([\s\S]*?)\n---/.exec(text) || [])[1] || "").split("\n").forEach(l => { const m = /^([A-Za-z_]+):\s*(.*)$/.exec(l); if (m && m[2].trim()) fm[m[1]] = m[2].trim(); });
     const chips = document.createElement("div"); chips.className = "rec-chips";
     const chip = (label, value, cls) => { if (!value) return; const c = document.createElement("span"); c.className = "rec-chip " + (cls || ""); c.innerHTML = (label ? `<i>${esc(label)}</i>` : "") + esc(value); chips.append(c); };
@@ -453,11 +453,30 @@
     const log = [...body.querySelectorAll("h2")].find(h => /^Log$/i.test(h.textContent)), ul = log && log.nextElementSibling;
     if (ul && ul.tagName === "UL") {
       ul.classList.add("rec-log");
-      ul.querySelectorAll(":scope > li").forEach(li => {
-        const parts = li.textContent.split(" · ");
-        if (parts.length < 3 || !/^\d{4}-\d\d-\d\d/.test(parts[0])) return;
-        const [t, who, ev, ...rest] = parts;
-        li.innerHTML = `<time>${esc(t.replace("T", " "))}</time><b class="ev ev-${esc(ev.replace(/[^a-z_]/g, ""))}">${esc(ev.replace(/_/g, " "))}</b><span class="who">${esc(who)}</span><span class="dt">${esc(rest.join(" · "))}</span>`;
+      // the entries are read from the raw text: a line `- time · actor · event · detail` and the lines indented under it (the body, told in words)
+      const raw = ((/^## Log\s*\n([\s\S]*)$/m.exec(text) || [])[1] || "").split("\n"), entries = [];
+      raw.forEach(l => {
+        const m = /^- (\d{4}-\d\d-\d\d[^·]*?) · ([^·]+?) · ([a-z_]+)(?: · (.*))?$/.exec(l);
+        if (m) entries.push({ t: m[1], who: m[2], ev: m[3], dt: m[4] || "", body: [] });
+        else if (entries.length && (/^ {2}/.test(l) || !l.trim())) entries[entries.length - 1].body.push(l.slice(2));
+      });
+      let session = 0, open = false;
+      entries.forEach(e => {
+        if (e.ev === "session_began") { session++; open = true; }
+        e.s = open ? session : 0; e.body = e.body.join("\n").trim();
+        if (e.ev === "session_ended") open = false;
+      });
+      const items = [...ul.querySelectorAll(":scope > li")];
+      if (items.length === entries.length) items.forEach((li, i) => {
+        const e = entries[i], isStep = e.ev === "step" || e.ev === "state";
+        const head = `<time>${esc(e.t.replace("T", " "))}</time><b class="ev ev-${esc(e.ev)}">${esc(e.ev.replace(/_/g, " "))}</b>` +
+          (e.s ? `<span class="ses">s${e.s}</span>` : "") + `<span class="who">${esc(e.who)}</span><span class="dt">${esc(e.dt)}</span>`;
+        if (e.body) {
+          li.innerHTML = `<details><summary>${head}</summary></details>`;
+          const det = li.firstChild, inner = document.createElement("div"); inner.className = "rec-body md";
+          inner.append(markdown(e.body, path)); det.append(inner);
+        } else li.innerHTML = head + (isStep ? '<span class="nodet">senza dettaglio</span>' : "");
+        li.classList.toggle("has-body", !!e.body);
       });
     }
     body.querySelectorAll("table").forEach(t => t.classList.add("rec-table"));
@@ -488,7 +507,7 @@
     else if (d.kind === "binary" || d.kind === "toolarge") body.textContent = d.kind === "binary" ? "File binario: nessuna anteprima." : "File troppo grande per l'anteprima.";
     else if (d.markdown && window.marked) {
       body.classList.add("md"); body.replaceChildren(markdown(d.text.replace(/^---\n[\s\S]*?\n---\n?/, "").replace(/<!--[\s\S]*?-->/g, ""), d.path));
-      if (isRecord(d.path)) recordView(body, d.text);
+      if (isRecord(d.path)) recordView(body, d.text, d.path);
     }
     else body.append(...codeView(d));
     if (d && d.cut) body.append(Object.assign(document.createElement("p"), { className: "rp-cut", textContent: "… file più lungo: mostrata solo la prima parte." }));

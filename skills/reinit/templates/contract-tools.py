@@ -40,11 +40,12 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import textwrap
 import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-VERSION = 39  # raise it whenever this tool or the README format changes
+VERSION = 41  # raise it whenever this tool or the README format changes
 TYPES = {"unit", "interface", "integration", "end-to-end", "script", "ai-check", "covered-by"}
 SCRIPT_TYPES_NOT = {"ai-check", "covered-by"}
 SECTIONS = ["Purpose", "View", "Clauses", "Verification", "Notes"]
@@ -1646,9 +1647,14 @@ def cmd_ticket(ctx, a):
                 print(f"{fm['id']}  {fm['status']}  {fm['direction']}  {where}")
     elif c == "sweep":
         sweep(ctx, a)
-        return run_lint(ctx)[0] and 1 or 0
+        rc = run_lint(ctx)[0] and 1 or 0
+        final_block("The sweep")
+        return rc
     if c in ("new", "log", "status", "direction", "reopen"):
-        return 1 if run_lint(ctx)[0] else 0
+        rc = 1 if run_lint(ctx)[0] else 0
+        if c in ("status", "reopen"):
+            final_block("The ticket change")
+        return rc
     return 0
 
 
@@ -2401,23 +2407,56 @@ def stage_text(ctx, st):
            f"related: [{', '.join(st['related'])}]"]
     if st["reason"]:
         out.append(f"reason: {st['reason']}")
-    out += ["---", "", f"# {st['name'].replace('_', ' ').replace('-', ' ')}", "", "## Summary", st["summary"] or "not written", "", "## Goals",
-            "| # | Goal | How far |", "|---|---|---|"]
+    out += ["---", "", f"# {st['name'].replace('_', ' ').replace('-', ' ')}", "", "## Summary", st["summary"] or "not written", "",
+            "## Description", st["description"] or "not written", "", "## Goals",
+            "| # | Goal | State |", "|---|---|---|"]
     out += [f"| {i} | {g['text']} | {g['progress'] or 'not started'} |" for i, g in enumerate(st["goals"], 1)]
     out += ["", "## Contracts", "| Contract | Lock |", "|---|---|"]
     ended = st["status"] in ("complete", "incomplete", "abandoned")
     out += [f"| {contract_link(ctx, c)} | " + (f"held since {st['locks'][c]}" if c in st["locks"] else "released" if ended else "not yet taken") + " |" for c in st["contracts"]]
     if not st["contracts"]:
         out += ["| none | - |"]
-    out += ["", "## Log"] + [f"- {e['time']} · {e['actor']} · {e['event']}" + (f" · {e['detail']}" if e["detail"] else "") for e in st["log"]]
+    out += ["", "## Log"]
+    for e in st["log"]:
+        out.append(f"- {e['time']} · {e['actor']} · {e['event']}" + (f" · {e['detail']}" if e["detail"] else ""))
+        out += [("  " + l) if l.strip() else "" for l in (e.get("body") or "").splitlines()]
     return "\n".join(out) + "\n"
 
 
 LOG_LINE = re.compile(rf"^- ({STAMP}) · ([^·]+?) · ([a-z_]+)(?: · (.*))?$")
 
 
-def log_add(st, event, detail="", actor="agent"):
-    st["log"].append({"time": now(), "actor": actor, "event": event, "detail": one_line(detail)})
+def log_add(st, event, detail="", actor="agent", body=""):
+    st["log"].append({"time": now(), "actor": actor, "event": event, "detail": one_line(detail), "body": body})
+    derive_stage(st)
+
+
+MIN_TEXT = {"description": 200, "operation": 40}  # the least a written text has, in characters (and 6 words): a placeholder is refused
+
+
+def operation_title(body):
+    """The headline of an operation: the first sentence of its detail (a line that is only a bold title is skipped), at most 100 characters."""
+    lines = [l for l in body.splitlines() if l.strip() and not re.fullmatch(r"\*\*[^*]*\*\*", l.strip())] or [body]
+    first = re.split(r"(?<=[.!?])\s+", one_line(" ".join(lines[:3])), maxsplit=1)[0].rstrip(".")
+    return first if len(first) <= 100 else first[:100].rsplit(" ", 1)[0] + "…"
+
+
+def read_text_arg(text, file, what):
+    """(the text, error): the text of a flag or of a file (`-` is the standard input), cleaned: no CR, no heading lines (they would split the
+    stage's sections: a line `## x` becomes `**x**`), trailing spaces cut, the indentation common to every line removed."""
+    if file:
+        try:
+            text = sys.stdin.read() if file == "-" else Path(file).read_text(encoding="utf-8")
+        except OSError as e:
+            return "", f"cannot read {file}: {e}"
+    text = textwrap.dedent((text or "").replace("\r", "").expandtabs(4)).strip("\n")
+    lines = [re.sub(r"^\s*#+\s*(.*)$", r"**\1**", l.rstrip()) if l.lstrip().startswith("#") else l.rstrip() for l in text.splitlines()]
+    text = "\n".join(lines).strip()
+    need = MIN_TEXT[what]
+    if len(text) < need or len(text.split()) < 6:
+        return "", (f"the {what} is too short ({len(text)} characters, at least {need} and 6 words): write it in plain sentences, in full "
+                    f"(for a long text write a file and pass `--{'detail' if what == 'operation' else 'description'}-file <file>`, or `-` for the standard input)")
+    return text, ""
     derive_stage(st)
 
 
@@ -2426,17 +2465,20 @@ def derive_stage(st):
     sessions, steps, cur = [], [], None
     for e in st["log"]:
         ev, detail = e["event"], e["detail"]
+        e["session"] = cur["n"] if cur and not cur["end"] and ev not in ("session_began",) else 0
         if ev == "session_began":
             n, _, note = detail.partition(" · ")
             cur = {"n": int(n) if n.isdigit() else len(sessions) + 1, "start": e["time"], "end": "", "note": note, "contribution": "", "snap_start": "", "snap_end": ""}
             sessions.append(cur)
+            e["session"] = cur["n"]
         elif ev == "session_ended" and cur:
+            e["session"] = cur["n"]
             _, _, rest = detail.partition(" · ")
             cur["end"], cur["contribution"] = e["time"], rest
             cur = None if cur["end"] else cur
         elif ev == "step":
             text, _, result = detail.partition(" → ")
-            steps.append({"time": e["time"], "session": cur["n"] if cur and not cur["end"] else 0, "text": text, "result": result})
+            steps.append({"time": e["time"], "session": cur["n"] if cur and not cur["end"] else 0, "text": text, "result": result, "body": e.get("body", "")})
     for ses in sessions:
         ses["snap_start"] = st["snap"].get(str(ses["n"]), {}).get("start", "")
         ses["snap_end"] = st["snap"].get(str(ses["n"]), {}).get("end", "")
@@ -2525,15 +2567,15 @@ def read_stages(ctx):
             continue
         name = str(fm.get("name", ""))
         titles = [t for t, _ in sections(body)]
-        if "id" in fm or any(t in titles for t in ("Objectives", "Operations", "Steps", "Sessions", "Locks")):
-            errors.append(f"{label}: this is the stage format of an older version: rewrite it as Summary, Goals, Contracts and Log (`stage upgrade`)")
+        if "id" in fm or any(t in titles for t in ("Objectives", "Operations", "Steps", "Sessions", "Locks")) or titles in (["Summary", "Goals", "Contracts", "Log"], ["Summary", "Description", "State", "Goals", "Contracts", "Log"]):
+            errors.append(f"{label}: this is the stage format of an older version: rewrite it as Summary, Description, Goals, Contracts and Log (`stage upgrade`)")
             continue
         if not STAGE_NAME.match(name) or f.stem != name:
             errors.append(f"{label}: `name` (lowercase letters, digits, `-` or `_`) must be the file name `<name>.md`")
         if fm.get("status") not in STAGE_STATUSES:
             errors.append(f"{label}: `status` is one of {', '.join(STAGE_STATUSES)}")
-        if titles != ["Summary", "Goals", "Contracts", "Log"]:
-            errors.append(f"{label}: the sections are Summary, Goals, Contracts, Log in this order; found: {', '.join(titles) or 'none'}")
+        if titles != ["Summary", "Description", "Goals", "Contracts", "Log"]:
+            errors.append(f"{label}: the sections are Summary, Description, Goals, Contracts, Log in this order; found: {', '.join(titles) or 'none'}")
         secs = dict(sections(body))
         goals = [{"text": r[1], "progress": "" if r[2] == "not started" else r[2]} for r in stage_table_rows(secs.get("Goals", "")) if len(r) >= 3]
         if not goals:
@@ -2545,13 +2587,18 @@ def read_stages(ctx):
                 contracts.append(m.group(1))
         log = []
         for l in secs.get("Log", "").splitlines():
-            m = LOG_LINE.match(l.strip())
+            m = LOG_LINE.match(l.strip()) if l.startswith("- ") else None
             if m:
-                log.append({"time": m.group(1), "actor": m.group(2).strip(), "event": m.group(3), "detail": (m.group(4) or "").strip()})
-            elif l.strip().startswith("- "):
+                log.append({"time": m.group(1), "actor": m.group(2).strip(), "event": m.group(3), "detail": (m.group(4) or "").strip(), "_b": []})
+            elif l.startswith("- "):
                 errors.append(f"{label}: a log line is `- time · actor · event · detail`: {l.strip()[:60]}")
+            elif log and (l.startswith("  ") or not l.strip()):
+                log[-1]["_b"].append(l[2:])
+        for e in log:
+            e["body"] = "\n".join(e.pop("_b")).strip()
         summary = secs.get("Summary", "").strip()
-        st = {"id": name, "name": name, "status": fm.get("status", "planned"), "created": str(fm.get("created", "") or ""),
+        desc = secs.get("Description", "").strip()
+        st = {"description": "" if desc == "not written" else desc, "id": name, "name": name, "status": fm.get("status", "planned"), "created": str(fm.get("created", "") or ""),
               "started": str(fm.get("started", "") or ""), "ended": str(fm.get("ended", "") or ""),
               "related": fm.get("related") if isinstance(fm.get("related"), list) else [], "reason": str(fm.get("reason", "") or ""),
               "summary": "" if summary == "not written" else summary, "goals": goals, "contracts": contracts, "log": log,
@@ -2648,6 +2695,10 @@ def lint_stages(ctx, ids, fms, errors):
         label = rel(s["path"], ctx.root)
         errors += [f"{label}: `contracts` names `{c}`, which is not a contract" for c in s["contracts"] if c not in ids]
         errors += [f"{label}: `related` names `{x}`, which is not a stage" for x in s["related"] if x not in by]
+        if not s["description"]:
+            errors.append(f"{label}: the Description is not written: the context, what must be done and why, for whoever takes the stage next (`stage edit {s['name']} --description-file`)")
+        if s["description"] and one_line(s["description"]) == one_line(s["summary"]):
+            errors.append(f"{label}: the Description repeats the Summary: the Summary is one line, the Description is the detail")
         if s["status"] == "abandoned" and not s["reason"]:
             errors.append(f"{label}: an abandoned stage says why (`reason:`)")
         if s["status"] != "planned" and not s["started"]:
@@ -2683,7 +2734,7 @@ def guard(ctx, a):
                      f"if that stage is over, `stage unlock {holder}`; else wait or work on another contract.")
 
 
-STAGE_VERBS = "new, brief, show, list, check, begin, did, progress, edit, lock, unlock, changes, end, migrate"
+STAGE_VERBS = "new, brief, show, list, check, begin, did, progress, edit, lock, unlock, changes, end, migrate, upgrade"
 
 
 def stage_show_conflicts(ctx, fms, stages, only=None):
@@ -2693,10 +2744,32 @@ def stage_show_conflicts(ctx, fms, stages, only=None):
     return found
 
 
+def split_summary(summary, description=""):
+    """(a one-line summary, a description) from the text an older stage kept as its summary: the first sentence is the summary and the whole text
+    the description; a text of one sentence gives no description (the lint asks for it to be written)."""
+    text = (description if description.strip() not in ("", "not written") else summary).strip()
+    if text == "not written":
+        return "", ""
+    first = re.split(r"(?<=[.!?])\s+", one_line(text), maxsplit=1)[0]
+    first = first if len(first) <= 140 else first[:137] + "..."
+    return first, (text if one_line(text) != one_line(first) else "")
+
+
 def upgrade_stage_file(ctx, f):
     """Rewrites a stage of the previous format (Summary, Goals, Steps, Locks, Sessions) in the current one. None if it is not that format."""
-    fm, body = front_matter(f.read_text(encoding="utf-8"))
+    text0 = f.read_text(encoding="utf-8")
+    fm, body = front_matter(text0)
     secs = dict(sections(body)) if fm is not None else {}
+    titles = [t for t, _ in sections(body)] if fm is not None else []
+    if titles == ["Summary", "Description", "Goals", "Contracts", "Log"] and "| How far |" in text0:  # the column was called `How far`
+        f.write_text(text0.replace("| # | Goal | How far |", "| # | Goal | State |", 1), encoding="utf-8")
+        return {"name": fm.get("name")}
+    if fm is not None and "id" not in fm and titles in (["Summary", "Goals", "Contracts", "Log"], ["Summary", "Description", "State", "Goals", "Contracts", "Log"]):
+        summary, desc = split_summary(secs.get("Summary", ""), secs.get("Description", ""))
+        parts = {"Summary": summary or "not written", "Description": desc or "not written", "Goals": secs["Goals"], "Contracts": secs["Contracts"], "Log": secs["Log"]}
+        head = text0[:text0.index("\n## ") + 1]
+        f.write_text(head + "".join(f"## {t}\n{parts[t].strip(chr(10))}\n\n" for t in parts).rstrip("\n") + "\n", encoding="utf-8")
+        return {"name": fm.get("name")}
     if fm is None or "id" in fm or not ("Steps" in secs and "Sessions" in secs):
         return None
     goals = []
@@ -2725,11 +2798,12 @@ def upgrade_stage_file(ctx, f):
     contracts = fm.get("contracts") if isinstance(fm.get("contracts"), list) else []
     st = {"id": fm["name"], "name": fm["name"], "status": fm.get("status", "planned"), "created": str(fm.get("created", "")), "started": str(fm.get("started", "") or ""),
           "ended": str(fm.get("ended", "") or ""), "related": fm.get("related") if isinstance(fm.get("related"), list) else [], "reason": str(fm.get("reason", "") or ""),
-          "summary": secs.get("Summary", "").strip(), "goals": goals, "contracts": contracts, "snap": snap, "path": f,
+          "summary": split_summary(secs.get("Summary", ""))[0], "description": split_summary(secs.get("Summary", ""))[1],
+          "goals": goals, "contracts": contracts, "snap": snap, "path": f,
           "locks": {c: since for c, (h, since) in locks.items() if h == fm["name"]}, "log": []}
     for t, line in log:
         m = LOG_LINE.match(line)
-        st["log"].append({"time": m.group(1), "actor": m.group(2).strip(), "event": m.group(3), "detail": (m.group(4) or "").strip()})
+        st["log"].append({"time": m.group(1), "actor": m.group(2).strip(), "event": m.group(3), "detail": (m.group(4) or "").strip(), "body": ""})
     derive_stage(st)
     save_stage(ctx, st)
     return st
@@ -2809,9 +2883,17 @@ def cmd_stage(ctx, a):
         if bad:
             print("; ".join(bad))
             return 1
+        desc, err = read_text_arg(a.description, a.description_file, "description")
+        if err:
+            print(err + ". The description is written as a handoff: the context, what must be done and why, what is known and what is not.")
+            return 1
         contracts, notes = stage_contracts(ctx, fms, a.contract or [], a.file or [])
+        summary = one_line(a.summary)
+        if not summary or len(summary) > 140:
+            print("--summary is one line of at most 140 characters, for the lists: not a copy of the description, which is the detail")
+            return 1
         st = {"id": a.name, "name": a.name, "status": "planned", "created": now(), "started": "", "ended": "", "related": a.related or [], "contracts": contracts,
-              "reason": "", "summary": a.summary, "goals": [{"text": one_line(g).replace("|", "/"), "progress": ""} for g in a.goal],
+              "reason": "", "summary": summary, "description": desc, "goals": [{"text": one_line(g).replace("|", "/"), "progress": ""} for g in a.goal],
               "log": [], "snap": {}, "locks": {}, "path": stage_dir(ctx) / f"{a.name}.md"}
         log_add(st, "created", ", ".join(contracts) if contracts else "")
         save_stage(ctx, st)
@@ -2819,6 +2901,7 @@ def cmd_stage(ctx, a):
         for n in notes:
             print("NOTE", n)
         print(f"{a.name}: {st['path']}" + (f" (works on: {', '.join(contracts)})" if contracts else ""))
+        print("description as written:\n" + textwrap.indent(desc, "  "))
         stage_show_conflicts(ctx, fms, stages, a.name)
         return 0
     if a.id not in by:
@@ -2852,15 +2935,25 @@ def cmd_stage(ctx, a):
     elif a.scmd == "brief":  # the short card an agent reads instead of the file
         print(f"{st['name']} · {st['status']}" + (f" · {st['started']} → {st['ended'] or 'now'}" if st["started"] else "") + (f" · related: {', '.join(st['related'])}" if st["related"] else ""))
         print("summary: " + (st["summary"].splitlines()[0] if st["summary"] else "-"))
+        print("description:\n" + textwrap.indent(st["description"] or "not written", "  "))
         for i, g in enumerate(st["goals"], 1):
             print(f"goal {i}: {g['text']}" + (f" — {g['progress']}" if g["progress"] else " — no progress written"))
         for x in st["steps"][-5:]:
             print(f"  step {x['time']}" + (f" s{x['session']}" if x["session"] else "") + f": {x['text']}" + (f" → {x['result']}" if x["result"] else ""))
+            if x.get("body"):
+                print(textwrap.indent(x["body"], "      "))
         print(f"{len(st['steps'])} steps in all" + (f"; locks: {', '.join(st['locks'])}" if st["locks"] else "; no locks") + (f"; works on: {', '.join(st['contracts'])}" if st["contracts"] else ""))
         if st["status"] == "building":
             print(f"set CONTRACT_STAGE={st['name']} when you run contract-tools")
     elif a.scmd == "edit":
         what = []
+        if a.description is not None or a.description_file:
+            desc, err = read_text_arg(a.description, a.description_file, "description")
+            if err:
+                print(err)
+                return 1
+            st["description"] = desc
+            what.append("description rewritten")
         if a.summary is not None:
             st["summary"] = a.summary
             what.append("summary changed")
@@ -2944,11 +3037,19 @@ def cmd_stage(ctx, a):
         stage_show_conflicts(ctx, fms, stages, st["name"])
     elif a.scmd == "did":  # a step is written as it is done: what, and what it gave
         cur = session_open(st)
+        detail = a.detail if a.detail is not None or a.detail_file else a.text  # `did <stage> "text"`: the one text is the detail
+        body, err = read_text_arg(detail, a.detail_file, "operation")
+        if err:
+            print(err + ". The operation is told in natural language: what was done, why, what came out, which files or contracts it touched.")
+            return 1
         if not cur:
             print("WARNING no session is open (`stage begin` first): the step is written without a session")
-        log_add(st, "step", one_line(a.text) + (f" → {one_line(a.result)}" if a.result else ""))
+        title = operation_title(body)
+        log_add(st, "step", title + (f" → {one_line(a.result)}" if a.result else ""), body=body)
         save()
-        print(f"{st['name']}: {len(st['steps'])} steps")
+        print(f"{st['name']}: {len(st['steps'])} steps; written (session {cur['n'] if cur else '-'}), title taken from the first sentence:\n  {title}\n" + textwrap.indent(body, "    "))
+        if a.text and (a.detail is not None or a.detail_file):
+            print("NOTE the title is the first sentence of the detail; the text given before it was not used")
     elif a.scmd == "progress":  # how far a goal is, in words
         found = [i for i, g in enumerate(st["goals"]) if (a.which.isdigit() and i + 1 == int(a.which)) or (not a.which.isdigit() and a.which.lower() in g["text"].lower())]
         if len(found) != 1:
@@ -2986,6 +3087,10 @@ def cmd_stage(ctx, a):
             print("an abandoned stage says why: --reason")
             return 1
         cur = session_open(st)
+        if a.status == "incomplete" and any(not g["progress"] for g in st["goals"]):
+            print("an incomplete stage says how far each goal is, for the next session: `stage progress " + st["name"] + " <n> \"<how far>\"` for goal "
+                  + ", ".join(str(i) for i, g in enumerate(st["goals"], 1) if not g["progress"]))
+            return 1
         if cur:
             close_session(cur, contribution=one_line(a.summary))
         else:
@@ -2997,6 +3102,7 @@ def cmd_stage(ctx, a):
         print(f"{st['name']} is {a.status} ({st['started'] or '-'} → {st['ended']}); locks released")
         if a.status == "incomplete":
             print("what is left: write how far each goal is (`stage progress`); the next session can `stage begin` it again, or carry it to a new stage with `stage new <name> --related " + st["name"] + "`")
+        final_block("The stage")
     return 0
 
 
@@ -3485,6 +3591,45 @@ def cmd_export(ctx, a):
     return 0
 
 
+def final_block(what):
+    """The last lines of a command that closes a step: a model that stops at the tool's output leaves the user without an answer."""
+    print()
+    print(f"=== {what} is done. NOW WRITE A MESSAGE TO THE USER (text, not a command): ===")
+    print("  1. what changed or was found, in plain words;  2. what is still open or left;  3. what you need from the user, if anything.")
+    print("  `contract-tools report` prints the facts ready to paste. A turn that ends on a command is a turn without an answer.")
+
+
+def cmd_report(ctx, a):
+    """Facts of the workspace as plain text, to paste into the reply to the user. Reads only."""
+    errors, uncovered, fms, _ = run_lint(ctx, quiet=True)
+    tix = tickets_by(ctx)
+    open_t = [t for t in tix if t.get("status") in ("open", "rerouted")]
+    allo, _ = read_off_all(ctx)
+    open_o = [e for e in allo if e["status"] == "open"]
+    stages, _ = read_stages(ctx)
+    live = [s for s in stages if s["status"] in ("planned", "building", "incomplete")]
+    print("## Report")
+    print(f"- Contracts: {len(fms)}; lint: {len(errors)} problems, {len(uncovered)} files off contract")
+    for e in errors[:10]:
+        print(f"  - {e}")
+    if len(errors) > 10:
+        print(f"  - ... and {len(errors) - 10} more (`lint`)")
+    print(f"- Tickets open: {len(open_t)}")
+    for t in open_t:
+        where = "flow" if t.get("kind") == "flow" else f"{t['contract']}#{t['clause']}"
+        print(f"  - {t['id']} ({t['status']}, {t['direction']}) {where}")
+    print(f"- Off-contract entries open: {len(open_o)}")
+    for e in open_o:
+        print(f"  - {e['name']} ({e['kind']})")
+    print(f"- Stages not finished: {len(live)}")
+    for st in live:
+        goals = st.get("goals") or []
+        print(f"  - {st['name']} ({st['status']})" + (f", {len(goals)} goals" if goals else ""))
+    stable = not (errors or uncovered or open_t or open_o)
+    print("- State: " + ("nothing open (stable only if `verify` passes every clause)" if stable else "NOT STABLE"))
+    return 0
+
+
 def build_parser():
     ap = argparse.ArgumentParser(prog="contract-tools")
     ap.add_argument("--version", action="version", version=f"contract-tools {VERSION}")
@@ -3495,6 +3640,7 @@ def build_parser():
     v = sub.add_parser("verify")
     v.add_argument("--contract", action="append")
     sub.add_parser("summary")
+    sub.add_parser("report", help="the facts as text to paste into the reply to the user")
     sub.add_parser("export").add_argument("--out")
 
     t = sub.add_parser("ticket").add_subparsers(dest="tcmd", required=True)
@@ -3674,7 +3820,9 @@ def build_parser():
     sg = sub.add_parser("stage").add_subparsers(dest="scmd", required=True)
     sn = sg.add_parser("new")
     sn.add_argument("name")
-    sn.add_argument("--summary", required=True, help="what the stage is and why it exists, in a few lines")
+    sn.add_argument("--summary", required=True, help="one line (at most 140 characters) for the lists: what the stage is; the detail goes in the description")
+    sn.add_argument("--description", help="the stage told as a handoff: context, what must be done and why, what is known (at least 200 characters; long texts: --description-file)")
+    sn.add_argument("--description-file", help="a file with the description, `-` for the standard input")
     sn.add_argument("--goal", action="append", required=True, help="a goal to reach, in outcome words; repeat")
     sn.add_argument("--contract", action="append", help="a contract the stage works on (its lock is taken at `begin`); repeat")
     sn.add_argument("--file", action="append", help="a file or folder it works on: the contracts that govern it are the ones locked; repeat")
@@ -3682,6 +3830,8 @@ def build_parser():
     se = sg.add_parser("edit")
     se.add_argument("id")
     se.add_argument("--summary")
+    se.add_argument("--description", help="rewrites the description (long texts: --description-file)")
+    se.add_argument("--description-file", help="a file with the description, `-` for the standard input")
     se.add_argument("--goal", action="append", help="a goal added; repeat")
     se.add_argument("--drop-goal", type=int, action="append", help="the number of a goal to remove; repeat")
     se.add_argument("--drop-step", type=int, action="append", help="the number of a wrongly written step to remove; repeat")
@@ -3702,8 +3852,10 @@ def build_parser():
     sb.add_argument("--note", help="which conversation works on it (a name or an id): written in the session's line")
     sd = sg.add_parser("did")
     sd.add_argument("id")
-    sd.add_argument("text", help="what was done, in a short sentence")
+    sd.add_argument("text", nargs="?", help="only if --detail is not given: the detail itself. The title of the operation is the first sentence of the detail")
     sd.add_argument("--result", help="what it gave, in a line")
+    sd.add_argument("--detail", help="the operation told in natural language: what, why, what came out, which files or contracts (at least 40 characters). Its first sentence is the title: make it say what was done")
+    sd.add_argument("--detail-file", help="a file with the detail, `-` for the standard input")
     spg = sg.add_parser("progress")
     spg.add_argument("id")
     spg.add_argument("which", help="the number of the goal, or words only it has")
@@ -3740,11 +3892,12 @@ def main():
                 "edge": cmd_edge, "files": cmd_files, "folders": cmd_folders, "root": cmd_root, "contract": cmd_contract, "scope": cmd_scope,
                 "summary": cmd_summary, "stage": cmd_stage, "quote": cmd_quote, "find": cmd_find,
                 "which-contracts": cmd_which, "check-quotes": cmd_check_quotes, "flow": cmd_flow, "header": cmd_header,
-                "reply": cmd_reply, "export": cmd_export}
+                "reply": cmd_reply, "export": cmd_export, "report": cmd_report}
     if (a.cmd in ("clause", "edge", "files", "root", "contract") or (a.cmd == "ticket" and getattr(a, "tcmd", "") == "new")):
         guard(ctx, a)
     if a.cmd == "lint":
         errors, _, _, _ = run_lint(ctx)
+        final_block("The lint")
         sys.exit(1 if errors else 0)
     sys.exit(handlers[a.cmd](ctx, a))
 

@@ -53,7 +53,7 @@ Tell the user the workspace is ready, where it and the tests folder are, and whe
 
 ## Update an existing workspace
 
-Brings a workspace made with an older toolkit to the current one. It never rewrites contracts, tickets or stages. Old handoff files are moved, not rewritten.
+Brings a workspace made with an older toolkit to the current one. It never rewrites the content of contracts or tickets. Stages and register entries of an older format are converted to the current one with the same content (step 6; a project with no git has no way back, so copy `stages/` first). Old handoff files are moved, not rewritten.
 
 1. Read the **Configuration** table of the workspace `README.md`, and find the tests folder from it.
 2. **Tool.** Copy `templates/contract-tools.py` over the tests folder's `contract-tools.py`. If the tests folder has the old `contract-lint.py`, tell the user and delete it once the new tool is in place.

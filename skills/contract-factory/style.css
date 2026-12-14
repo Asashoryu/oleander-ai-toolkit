@@ -1001,3 +1001,6 @@ html.still #chibi .btag{animation:none}
 #refprev .rec-log .ses { font: 10px var(--mono); padding: 0 5px; border: 1px solid #0004; border-radius: 8px; opacity: .75; }
 #refprev .rec-log .nodet { font-size: 10px; opacity: .45; font-style: italic; }
 #refprev .rec-log .rec-body { margin: 4px 0 6px 14px; padding: 6px 10px; border-left: 2px solid #0002; background: #0000000a; font-size: 12px; }
+#refprev .rec-log .op { flex: 1 0 100%; margin: 2px 0 0; }
+#refprev .rec-log .op p { margin: 0 0 2px; font-size: 11.5px; }
+#refprev .rec-log .op i { display: inline-block; min-width: 62px; font: 700 9.5px var(--mono); text-transform: uppercase; opacity: .55; font-style: normal; }

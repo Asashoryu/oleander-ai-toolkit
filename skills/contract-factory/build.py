@@ -144,7 +144,7 @@ class Live:
                 summary = next((l.strip() for l in section("Summary").splitlines() if l.strip()), "")
                 goals = re.findall(r"^\|\s*\d+\s*\|", section("Goals"), re.M)
                 steps = re.findall(r"^- \S+ · [^·]+ · step ·", section("Log"), re.M)
-                locks = re.findall(r"^\|\s*\[([^\]]+)\]\([^)]*\)\s*\|\s*held", section("Contracts"), re.M)
+                locks = re.findall(r"^\|\s*\[([^\]]+)\]\([^)]*\)\s*\|\s*held", section("Locks") or section("Contracts"), re.M)
                 stages.append({"path": path, "name": fm.get("name") or f.stem, "status": fm.get("status", ""), "created": fm.get("created", ""),
                                "started": fm.get("started", ""), "ended": fm.get("ended", ""), "goal": summary, "goals": len(goals), "total": len(steps),
                                "locks": locks, "related": re.findall(r"[\w-]+", fm.get("related", ""))})

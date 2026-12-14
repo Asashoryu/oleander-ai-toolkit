@@ -2411,7 +2411,7 @@ def stage_text(ctx, st):
             "## Description", st["description"] or "not written", "", "## Goals",
             "| # | Goal | State |", "|---|---|---|"]
     out += [f"| {i} | {g['text']} | {g['progress'] or 'not started'} |" for i, g in enumerate(st["goals"], 1)]
-    out += ["", "## Contracts", "| Contract | Lock |", "|---|---|"]
+    out += ["", "## Locks", "| Contract | Lock |", "|---|---|"]
     ended = st["status"] in ("complete", "incomplete", "abandoned")
     out += [f"| {contract_link(ctx, c)} | " + (f"held since {st['locks'][c]}" if c in st["locks"] else "released" if ended else "not yet taken") + " |" for c in st["contracts"]]
     if not st["contracts"]:
@@ -2434,11 +2434,21 @@ def log_add(st, event, detail="", actor="agent", body=""):
 MIN_TEXT = {"description": 200, "operation": 40}  # the least a written text has, in characters (and 6 words): a placeholder is refused
 
 
-def operation_title(body):
-    """The headline of an operation: the first sentence of its detail (a line that is only a bold title is skipped), at most 100 characters."""
-    lines = [l for l in body.splitlines() if l.strip() and not re.fullmatch(r"\*\*[^*]*\*\*", l.strip())] or [body]
-    first = re.split(r"(?<=[.!?])\s+", one_line(" ".join(lines[:3])), maxsplit=1)[0].rstrip(".")
-    return first if len(first) <= 100 else first[:100].rsplit(" ", 1)[0] + "…"
+OP_PARTS = re.compile(r"^- \*\*Problem:\*\* (.+)\n- \*\*Action:\*\* (.+)\n- \*\*Result:\*\* (.+?)(?:\n+(.*))?$", re.S)
+
+
+def split_operation(body):
+    """(problem, action, result, description) of an operation written as problem -> action -> result, or None for an older step."""
+    m = OP_PARTS.match(body or "")
+    return (m.group(1), m.group(2), m.group(3), (m.group(4) or "").strip()) if m else None
+
+
+def summary_part(text, what):
+    """(the one-line text, error): a part of an operation (problem, action, result) as the model summarised it from the whole description."""
+    t = one_line(text)
+    if len(t) < 12 or len(t.split()) < 3 or len(t) > 200:
+        return "", f"--{what} is one line of 12 to 200 characters, at least 3 words: your own summary of the {what} in the description"
+    return t, ""
 
 
 def read_text_arg(text, file, what):
@@ -2567,21 +2577,21 @@ def read_stages(ctx):
             continue
         name = str(fm.get("name", ""))
         titles = [t for t, _ in sections(body)]
-        if "id" in fm or any(t in titles for t in ("Objectives", "Operations", "Steps", "Sessions", "Locks")) or titles in (["Summary", "Goals", "Contracts", "Log"], ["Summary", "Description", "State", "Goals", "Contracts", "Log"]):
-            errors.append(f"{label}: this is the stage format of an older version: rewrite it as Summary, Description, Goals, Contracts and Log (`stage upgrade`)")
+        if "id" in fm or any(t in titles for t in ("Objectives", "Operations", "Steps", "Sessions")) or (titles and "Locks" not in titles and "Contracts" in titles) or titles in (["Summary", "Goals", "Contracts", "Log"], ["Summary", "Description", "State", "Goals", "Contracts", "Log"]):
+            errors.append(f"{label}: this is the stage format of an older version: rewrite it as Summary, Description, Goals, Locks and Log (`stage upgrade`)")
             continue
         if not STAGE_NAME.match(name) or f.stem != name:
             errors.append(f"{label}: `name` (lowercase letters, digits, `-` or `_`) must be the file name `<name>.md`")
         if fm.get("status") not in STAGE_STATUSES:
             errors.append(f"{label}: `status` is one of {', '.join(STAGE_STATUSES)}")
-        if titles != ["Summary", "Description", "Goals", "Contracts", "Log"]:
-            errors.append(f"{label}: the sections are Summary, Description, Goals, Contracts, Log in this order; found: {', '.join(titles) or 'none'}")
+        if titles != ["Summary", "Description", "Goals", "Locks", "Log"]:
+            errors.append(f"{label}: the sections are Summary, Description, Goals, Locks, Log in this order; found: {', '.join(titles) or 'none'}")
         secs = dict(sections(body))
         goals = [{"text": r[1], "progress": "" if r[2] == "not started" else r[2]} for r in stage_table_rows(secs.get("Goals", "")) if len(r) >= 3]
         if not goals:
             errors.append(f"{label}: the Goals table lists at least one goal")
         contracts = []
-        for r in stage_table_rows(secs.get("Contracts", "")):
+        for r in stage_table_rows(secs.get("Locks", "")):
             m = re.match(r"^\[([^\]]+)\]\(", r[0]) if r else None
             if m:
                 contracts.append(m.group(1))
@@ -2761,12 +2771,9 @@ def upgrade_stage_file(ctx, f):
     fm, body = front_matter(text0)
     secs = dict(sections(body)) if fm is not None else {}
     titles = [t for t, _ in sections(body)] if fm is not None else []
-    if titles == ["Summary", "Description", "Goals", "Contracts", "Log"] and "| How far |" in text0:  # the column was called `How far`
-        f.write_text(text0.replace("| # | Goal | How far |", "| # | Goal | State |", 1), encoding="utf-8")
-        return {"name": fm.get("name")}
-    if fm is not None and "id" not in fm and titles in (["Summary", "Goals", "Contracts", "Log"], ["Summary", "Description", "State", "Goals", "Contracts", "Log"]):
-        summary, desc = split_summary(secs.get("Summary", ""), secs.get("Description", ""))
-        parts = {"Summary": summary or "not written", "Description": desc or "not written", "Goals": secs["Goals"], "Contracts": secs["Contracts"], "Log": secs["Log"]}
+    if fm is not None and "id" not in fm and titles in (["Summary", "Goals", "Contracts", "Log"], ["Summary", "Description", "State", "Goals", "Contracts", "Log"], ["Summary", "Description", "Goals", "Contracts", "Log"]):
+        summary, desc = (secs.get("Summary", ""), secs.get("Description", "")) if "Description" in secs and one_line(secs["Description"]) != one_line(secs.get("Summary", "")) else split_summary(secs.get("Summary", ""), secs.get("Description", ""))
+        parts = {"Summary": summary or "not written", "Description": desc or "not written", "Goals": secs["Goals"].replace("| How far |", "| State |", 1), "Locks": secs["Contracts"], "Log": secs["Log"]}
         head = text0[:text0.index("\n## ") + 1]
         f.write_text(head + "".join(f"## {t}\n{parts[t].strip(chr(10))}\n\n" for t in parts).rstrip("\n") + "\n", encoding="utf-8")
         return {"name": fm.get("name")}
@@ -2940,7 +2947,10 @@ def cmd_stage(ctx, a):
             print(f"goal {i}: {g['text']}" + (f" — {g['progress']}" if g["progress"] else " — no progress written"))
         for x in st["steps"][-5:]:
             print(f"  step {x['time']}" + (f" s{x['session']}" if x["session"] else "") + f": {x['text']}" + (f" → {x['result']}" if x["result"] else ""))
-            if x.get("body"):
+            op = split_operation(x.get("body"))
+            if op:
+                print(f"      problem: {op[0]}\n      action: {op[1]}\n      result: {op[2]}")
+            elif x.get("body"):
                 print(textwrap.indent(x["body"], "      "))
         print(f"{len(st['steps'])} steps in all" + (f"; locks: {', '.join(st['locks'])}" if st["locks"] else "; no locks") + (f"; works on: {', '.join(st['contracts'])}" if st["contracts"] else ""))
         if st["status"] == "building":
@@ -3039,17 +3049,22 @@ def cmd_stage(ctx, a):
         cur = session_open(st)
         detail = a.detail if a.detail is not None or a.detail_file else a.text  # `did <stage> "text"`: the one text is the detail
         body, err = read_text_arg(detail, a.detail_file, "operation")
+        parts = {}
+        for what in ("problem", "action", "result"):
+            parts[what], e2 = summary_part(getattr(a, what), what)
+            err = err or e2
+        if not err and len({p.lower() for p in parts.values()}) < 3:
+            err = "the problem, the action and the result say three different things: summarise each from the description"
         if err:
-            print(err + ". The operation is told in natural language: what was done, why, what came out, which files or contracts it touched.")
+            print(err + ". An operation is the whole description (--detail: what was done, why, what came out, which files) and three one-line summaries "
+                  "of it that you write: --problem (what had to be solved), --action (what was done), --result (what came out).")
             return 1
         if not cur:
             print("WARNING no session is open (`stage begin` first): the step is written without a session")
-        title = operation_title(body)
-        log_add(st, "step", title + (f" → {one_line(a.result)}" if a.result else ""), body=body)
+        full = f"- **Problem:** {parts['problem']}\n- **Action:** {parts['action']}\n- **Result:** {parts['result']}\n\n{body}"
+        log_add(st, "step", parts["action"], body=full)
         save()
-        print(f"{st['name']}: {len(st['steps'])} steps; written (session {cur['n'] if cur else '-'}), title taken from the first sentence:\n  {title}\n" + textwrap.indent(body, "    "))
-        if a.text and (a.detail is not None or a.detail_file):
-            print("NOTE the title is the first sentence of the detail; the text given before it was not used")
+        print(f"{st['name']}: {len(st['steps'])} steps; written (session {cur['n'] if cur else '-'}):\n" + textwrap.indent(full, "  "))
     elif a.scmd == "progress":  # how far a goal is, in words
         found = [i for i, g in enumerate(st["goals"]) if (a.which.isdigit() and i + 1 == int(a.which)) or (not a.which.isdigit() and a.which.lower() in g["text"].lower())]
         if len(found) != 1:
@@ -3852,9 +3867,11 @@ def build_parser():
     sb.add_argument("--note", help="which conversation works on it (a name or an id): written in the session's line")
     sd = sg.add_parser("did")
     sd.add_argument("id")
-    sd.add_argument("text", nargs="?", help="only if --detail is not given: the detail itself. The title of the operation is the first sentence of the detail")
-    sd.add_argument("--result", help="what it gave, in a line")
-    sd.add_argument("--detail", help="the operation told in natural language: what, why, what came out, which files or contracts (at least 40 characters). Its first sentence is the title: make it say what was done")
+    sd.add_argument("text", nargs="?", help="only if --detail is not given: the detail itself")
+    sd.add_argument("--problem", help="your summary of the description: what had to be solved, in a line")
+    sd.add_argument("--action", help="your summary of the description: what was done, in a line")
+    sd.add_argument("--result", help="your summary of the description: what came out, in a line")
+    sd.add_argument("--detail", help="the operation told in natural language: what, why, what came out, which files or contracts (at least 40 characters). The three summaries are taken from it")
     sd.add_argument("--detail-file", help="a file with the detail, `-` for the standard input")
     spg = sg.add_parser("progress")
     spg.add_argument("id")

@@ -468,15 +468,19 @@
       });
       const items = [...ul.querySelectorAll(":scope > li")];
       if (items.length === entries.length) items.forEach((li, i) => {
-        const e = entries[i], isStep = e.ev === "step" || e.ev === "state";
+        const e = entries[i], isStep = e.ev === "step";
+        const op = /^- \*\*Problem:\*\* (.+)\n- \*\*Action:\*\* (.+)\n- \*\*Result:\*\* (.+?)(?:\n+([\s\S]*))?$/.exec(e.body);  // an operation: problem -> action -> result, then the whole description
         const head = `<time>${esc(e.t.replace("T", " "))}</time><b class="ev ev-${esc(e.ev)}">${esc(e.ev.replace(/_/g, " "))}</b>` +
-          (e.s ? `<span class="ses">s${e.s}</span>` : "") + `<span class="who">${esc(e.who)}</span><span class="dt">${esc(e.dt)}</span>`;
-        if (e.body) {
-          li.innerHTML = `<details><summary>${head}</summary></details>`;
+          (e.s ? `<span class="ses">s${e.s}</span>` : "") + `<span class="who">${esc(e.who)}</span>` +
+          (op ? "" : `<span class="dt">${esc(e.dt)}</span>`);
+        const par = op ? `<div class="op"><p><i>problema</i>${esc(op[1])}</p><p><i>azione</i>${esc(op[2])}</p><p><i>risultato</i>${esc(op[3])}</p></div>` : "";
+        const more = op ? (op[4] || "").trim() : e.body;
+        if (more) {
+          li.innerHTML = `<details><summary>${head}${par}</summary></details>`;
           const det = li.firstChild, inner = document.createElement("div"); inner.className = "rec-body md";
-          inner.append(markdown(e.body, path)); det.append(inner);
-        } else li.innerHTML = head + (isStep ? '<span class="nodet">senza dettaglio</span>' : "");
-        li.classList.toggle("has-body", !!e.body);
+          inner.append(markdown(more, path)); det.append(inner);
+        } else li.innerHTML = head + par + (isStep && !op ? '<span class="nodet">senza dettaglio</span>' : "");
+        li.classList.toggle("has-body", !!more);
       });
     }
     body.querySelectorAll("table").forEach(t => t.classList.add("rec-table"));

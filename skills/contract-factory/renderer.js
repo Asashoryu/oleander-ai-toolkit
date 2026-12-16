@@ -73,7 +73,8 @@
     const r = new marked.Renderer();
     r.code = (code, lang) => {
       const body = typeof code === "object" ? code.text : code, l = typeof code === "object" ? code.lang : lang;
-      return l === "mermaid" ? `<div class="diagram"><pre class="mmd">${esc(body)}</pre></div>` : `<pre><code>${esc(body)}</code></pre>`;
+      const mermaid = String(l || "").trim().toLowerCase().split(/\s+/, 1)[0] === "mermaid";
+      return mermaid ? `<div class="diagram"><pre class="mmd">${esc(body)}</pre></div>` : `<pre><code>${esc(body)}</code></pre>`;
     };
     return marked.parse(src, { renderer: r, mangle: false, headerIds: false });
   }

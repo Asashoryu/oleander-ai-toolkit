@@ -543,6 +543,7 @@
       if (l) { l.classList.add("rp-hit"); body.scrollTop = Math.max(0, l.offsetTop - 60); }
     }
     linkRefs(body);
+    if (window.__cf) window.__cf.diagrams(body);  // after the card is attached: Mermaid measures the visible diagram
   }
   function preview(ref, back) {
     if (!back) trail.push(ref);
@@ -595,9 +596,14 @@
       if (tag === "IMG") { copy({ childNodes: [] }, linkTo(to, n.getAttribute("src") || "", base)); to.lastChild.textContent = n.getAttribute("alt") || "immagine"; }
       else if (tag === "INPUT") to.append(n.hasAttribute("checked") ? "☑ " : "☐ ");
       else if (tag === "A") copy(n, linkTo(to, n.getAttribute("href") || "", base), base);
+      else if (tag === "DIV" && n.classList.contains("diagram")) {  // the safe wrapper emitted for a Mermaid fence
+        const el = to.appendChild(document.createElement("div")); el.className = "diagram";
+        copy(n, el, base);
+      }
       else if (!TAGS.has(tag)) copy(n, to, base);
       else {
         const el = to.appendChild(document.createElement(tag));
+        if (tag === "PRE" && n.classList.contains("mmd")) el.className = "mmd";  // diagrams() turns only these into Mermaid
         if (tag === "OL" && /^\d+$/.test(n.getAttribute("start") || "")) el.start = +n.getAttribute("start");
         copy(n, el, base);
       }
@@ -605,6 +611,11 @@
   }
   function markdown(src, base) {
     const r = new marked.Renderer();
+    r.code = (code, lang) => {
+      const body = typeof code === "object" ? code.text : code, l = typeof code === "object" ? code.lang : lang;
+      const mermaid = String(l || "").trim().toLowerCase().split(/\s+/, 1)[0] === "mermaid";
+      return mermaid ? `<div class="diagram"><pre class="mmd">${esc(body)}</pre></div>` : `<pre><code>${esc(body)}</code></pre>`;
+    };
     r.html = h => esc(typeof h === "object" ? h.text : h);
     const html = marked.parse(src, { renderer: r, gfm: true, breaks: true, mangle: false, headerIds: false });
     const out = document.createDocumentFragment();
@@ -615,6 +626,7 @@
   function fullInto(el, kind, text) {  // the whole message: prose as markdown, when the library is there
     if (!PROSE.has(kind) || !window.marked) return plainInto(el, text);
     el.classList.add("md"); el.replaceChildren(markdown(text)); linkRefs(el);
+    if (window.__cf) window.__cf.diagrams(el);
   }
   // the short line of the bubble: the same words without the marks
   const unmark = t => String(t).replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/(\*\*|__|`+)/g, "").replace(/(^|\s)#{1,6}\s+/g, "$1");

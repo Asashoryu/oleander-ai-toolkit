@@ -3,9 +3,9 @@ the page shows as a preview.
 
 An agent may write them as a markdown link, in backticks or bare, with a path relative to the project, to the contracts
 folder or absolute, so every form is understood here and the answer is always the file's path under the project root.
-Only text files inside the project are served; hidden folders, keys and environment files never are.
+Every file inside the project is served, hidden folders, keys and environment files included: nothing is excluded by
+name. Only what lies outside the project root is never reached.
 """
-import fnmatch
 import mimetypes
 import re
 import urllib.parse
@@ -13,8 +13,6 @@ from pathlib import Path
 
 MAX_BYTES = 300_000
 MAX_LINES = 4000
-SECRET = ("*.pem", "*.key", "*.p12", "*.pfx", "*.crt", "id_rsa*", "id_ed25519*", "*.kdbx", ".env*", "*.secret", "*secrets*",
-          "credentials*", ".netrc", ".npmrc", ".pypirc")
 VIEWED = {".pdf": "application/pdf",
           ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}  # shown by the browser or in the page
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
@@ -38,18 +36,13 @@ def split(ref):
     return ref, line, clause
 
 
-def hidden(rel):
-    return any(p.startswith(".") and p not in (".", "..") for p in rel.parts) or any(
-        fnmatch.fnmatch(p.lower(), pat) for p in rel.parts for pat in SECRET)
-
-
 class Refs:
     def __init__(self, root, workspace, contracts):
         """contracts: function returning the contracts of the last export ([{id, path}])."""
         self.root, self.ws, self.contracts = Path(root).resolve(), Path(workspace).resolve(), contracts
 
     def find(self, name):
-        """The file a name stands for, or None. Never outside the project, never a hidden or secret one."""
+        """The file a name stands for, or None. Never outside the project."""
         name, _, _ = split(name)
         if not name:
             return None
@@ -70,7 +63,7 @@ class Refs:
                 rel = real.relative_to(self.root)
             except (OSError, ValueError):
                 continue
-            if (real.is_file() or real.is_dir()) and not hidden(rel):
+            if real.is_file() or real.is_dir():
                 return real
         return None
 
@@ -100,14 +93,14 @@ class Refs:
 
     def site(self, rel):
         """(content type, bytes) of a file of the project for a page opened on its own: an html with its css, scripts and
-        images. A folder gives its index.html. Never outside the project, never a hidden or secret file."""
+        images. A folder gives its index.html. Never outside the project."""
         try:
             real = (self.root / rel.lstrip("/")).resolve()
             relpath = real.relative_to(self.root)
             if real.is_dir():
                 real = real / "index.html"
                 relpath = real.relative_to(self.root)
-            if hidden(relpath) or not real.is_file() or real.stat().st_size > MAX_VIEWED:
+            if not real.is_file() or real.stat().st_size > MAX_VIEWED:
                 return None
             kind = mimetypes.guess_type(real.name)[0] or "application/octet-stream"
             if real.suffix.lower() in (".js", ".mjs"):
@@ -125,7 +118,7 @@ class Refs:
                 rel = p.resolve().relative_to(self.root)
             except (OSError, ValueError):
                 continue
-            if hidden(rel) or not (p.is_file() or p.is_dir()):
+            if not (p.is_file() or p.is_dir()):
                 continue
             out.append({"name": p.name if "*" not in title else rel.as_posix(), "path": rel.as_posix(), "dir": p.is_dir()})
         parent = Path(title).parent.as_posix() if "*" not in title and title not in (".", "") else None

@@ -167,6 +167,12 @@ class Live:
         last = fingerprint(self.ws)
         while not self.closed:
             time.sleep(1)
+            if not self.ws.is_dir():
+                if self.relocate():
+                    last = fingerprint(self.ws)
+                else:
+                    time.sleep(2)  # moved halfway, or gone: keep the last good data and ask again
+                continue
             fp = fingerprint(self.ws)
             if fp == last:
                 continue
@@ -178,12 +184,30 @@ class Live:
                 print("export failed:", str(e).strip()[:200], flush=True)
                 last = fp
                 continue
+            if not self.ws.is_dir():  # moved while we were reading: this export may be empty
+                continue
             last = fp
-            if data != self.data:
-                with self.cond:
-                    self.data, self.version = data, self.version + 1
-                    self.cond.notify_all()
-                print(time.strftime("%H:%M:%S"), "workspace changed, page updated", flush=True)
+            self.publish(data)
+
+    def relocate(self):
+        """The watched folder is gone: ask the project where its workspace is now. False until it names one that exists."""
+        try:
+            data = export(self.root)
+        except Exception:
+            return False
+        ws = workspace_of(self.root, data)
+        if not ws.is_dir() or ws == Path(self.root).resolve():  # no contract found yet
+            return False
+        self.ws = self.refs.ws = ws
+        self.publish(data)
+        return True
+
+    def publish(self, data):
+        if data != self.data:
+            with self.cond:
+                self.data, self.version = data, self.version + 1
+                self.cond.notify_all()
+            print(time.strftime("%H:%M:%S"), "workspace changed, page updated", flush=True)
 
 
 # --------------------------------------------------------------------------- agents (experimental)

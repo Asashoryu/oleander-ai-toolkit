@@ -1004,3 +1004,15 @@ html.still #chibi .btag{animation:none}
 #refprev .rec-log .op { flex: 1 0 100%; margin: 2px 0 0; }
 #refprev .rec-log .op p { margin: 0 0 2px; font-size: 11.5px; }
 #refprev .rec-log .op i { display: inline-block; min-width: 62px; font: 700 9.5px var(--mono); text-transform: uppercase; opacity: .55; font-style: normal; }
+
+/* writing from the preview card: the bar with save and discard, the field, and the notes above it */
+#refprev .rp-bar { display: flex; gap: 8px; align-items: center; padding: 0 0 8px; position: sticky; top: -10px; background: var(--card); z-index: 1; }
+#refprev .rp-bar button, #refprev .rp-changed button { font: inherit; border: var(--line); border-radius: 7px; background: var(--white); padding: 2px 12px; cursor: pointer; }
+#refprev .rp-bar button:first-child { background: #ffe27a; font-weight: 700; }
+#refprev .rp-bar button:disabled { opacity: .4; cursor: default; }
+#refprev .rp-msg { font: 11.5px var(--mono); color: var(--text-3); }
+#refprev .rp-edit { width: 100%; box-sizing: border-box; min-height: 55vh; font: 12.5px/1.55 var(--mono); border: var(--line); border-radius: 8px;
+  background: var(--white); color: var(--ink); padding: 10px; resize: vertical; tab-size: 2; white-space: pre; overflow: auto; }
+#refprev .rp-note, #refprev .rp-changed { font: 12.5px var(--ui); border: var(--line); border-radius: 8px; background: #e8f4d8; padding: 6px 10px; margin: 0 0 8px; }
+#refprev .rp-changed { background: #ffd9cf; }
+#refprev .rp-changed[hidden] { display: none; }

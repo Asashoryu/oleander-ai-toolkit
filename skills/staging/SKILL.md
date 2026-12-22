@@ -30,12 +30,16 @@ Before writing a stage, interview the user about it. One question at a time, eac
 1. **The summary and the goals.** Why does this stage exist? What is different when it is done? Each goal in outcome words.
 2. **The ground.** Which contracts does it work on (the narrowest that holds the work)? Which files or folders (the tool turns them into the contracts that govern them)? Does it go with another stage (`--related`)?
 3. **What no one has written down.** Why this path, what was tried: put it in the summary, and only that.
+4. **The decisions.** Every choice the work depends on (which option, which limit, what is out), asked one at a time with your recommendation, until none is left open. Each is written as a decision of the stage.
+5. **How it runs.** If the goals and the decisions are settled, propose that the stage runs **autonomous**: carried out in one pass, in a subagent or a new session, without asking the user, who is told once at the end (or when an alarm stops it). If something is still open, it stays interactive; do not make a stage autonomous to skip a question.
 
 Stop when you could hand the stage to someone who was not here.
 
 ## Write a stage
 
-`contract-tools stage new <name> --summary "one line" --description-file <file> --goal "..." (repeat) [--contract c --file f --related <stage>]`
+`contract-tools stage new <name> --summary "one line" --description-file <file> --goal "..." (repeat) [--contract c --file f --related <stage>] [--decision "..." (repeat) --autonomous]`
+
+An autonomous stage needs at least one `--decision` (if there is truly nothing to decide, say so in it). Decisions can be added later with `stage edit --decision "..." --why "..."`; `stage edit --autonomous` or `--interactive` changes how it runs.
 
 - **The description is a handoff.** Write it in full sentences, as for someone who was not here: the context (what the project is, what led to this), what must be done and why, what is known and what is not, constraints, where to look. At least 200 characters; the tool refuses less. For a long text write it to a file and pass `--description-file` (or `-` for the standard input).
 
@@ -47,11 +51,13 @@ Stop when you could hand the stage to someone who was not here.
 
 A lean stage with clear goals can be carried out by a subagent, which also logs the steps and results. Give it the stage name and this: run `contract-tools stage begin <name> --note "subagent: <what>"` (it takes the locks and prints the `CONTRACT_STAGE` to set when running contract-tools); read `stage brief <name>`; work towards the goals; after each step, `stage did <name> --detail "<what it did, why, what came out, which files>" --problem "<what had to be solved, in a line>" --action "<what was done, in a line>" --result "<what came out, in a line>"` (the three lines are your own summary of the description) and, when a goal moves, `stage progress <name> <n> "<how far it is>"`; at the end `stage end <name> --status complete|incomplete --summary "<what it did>"`, saying honestly whether the goals are reached. Stay on the stage's contracts; if it needs another, `stage lock <name> <contract>` (refused if another stage holds it). Stages that `stage check` shows as independent can go to subagents at the same time.
 
+An autonomous stage is the natural one to hand to a subagent: `stage brief <name>` gives it the decisions and the rules (no questions, Mr. Wolf automatic, stop only on an alarm), so the user is not disturbed until the stage ends. On an alarm it ends the stage `incomplete` with the question as `--reason` and records the question in `off_contract`; do not guess a missing decision.
+
 ## Close the stage you worked on
 
 1. **Register what was discussed.** Invoke `off-contract`, so every decision, requirement or idea of the session is in a contract or in `off_contract/`, never left to a stage or the conversation.
 2. **Compare the goals with the steps.** `stage brief <name>` and, if needed, `stage changes <name>`. Write how far each goal is (`stage progress`: an `incomplete` stage cannot end while a goal has none) and say to the user whether the goals are reached; the status is theirs to confirm.
-3. **End the session.** `contract-tools stage end <name> --status complete|incomplete|abandoned --summary "<what THIS session contributed>"` (`abandoned` needs `--reason "<why>"`). The tool writes the end time and the snapshot, and releases the locks.
+3. **End the session.** `contract-tools stage end <name> --status complete|incomplete|abandoned --summary "<what THIS session contributed>"` (`abandoned` needs `--reason "<why>"`). With `complete` the tool first checks what the stage changed, in proportion: nothing governed changed, nothing to verify; otherwise the lint problems about it, every verification of the contracts that govern the changed files and their open tickets. If anything fails it **refuses** and the stage stays `building`: fix it, or end it `incomplete` or `abandoned` (always allowed). The tool then writes the end time and the snapshot, and releases the locks.
 4. **Say what is left.** An incomplete stage is resumed (`stage begin <name>`) or hands what is left to a new stage (`stage new <name2> --related <name>`), after asking.
 5. Then run `contract-tools flow stop`.
 

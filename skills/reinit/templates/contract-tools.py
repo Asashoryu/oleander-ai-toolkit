@@ -45,7 +45,7 @@ import unicodedata
 from datetime import datetime
 from pathlib import Path
 
-VERSION = 41  # raise it whenever this tool or the README format changes
+VERSION = 42  # raise it whenever this tool or the README format changes
 TYPES = {"unit", "interface", "integration", "end-to-end", "script", "ai-check", "covered-by"}
 SCRIPT_TYPES_NOT = {"ai-check", "covered-by"}
 SECTIONS = ["Purpose", "View", "Clauses", "Verification", "Notes"]
@@ -2259,16 +2259,125 @@ def scope_items(ctx):
     return [l for l in f.read_text(encoding="utf-8").splitlines() if l.strip()] if f.exists() else []
 
 
+def write_scope(ctx, items):
+    (ctx.ws / "scope.txt").write_text("".join(f"{x}\n" for x in items), encoding="utf-8")
+
+
+def scope_drop(ctx, names):
+    """Takes entries out of the scope (they were checked); the ones that were there."""
+    items, names = scope_items(ctx), set(names)
+    gone = [x for x in items if x in names]
+    if gone:
+        write_scope(ctx, [x for x in items if x not in names])
+    return gone
+
+
+def scope_groups(ctx, fms, entries):
+    """({contract: [entries that call for it]}, [entries no contract governs]): an entry is a contract, or a file or folder, which calls for the
+    contracts that govern it (never the root one, which governs everything)."""
+    groups, unknown = {}, []
+    for e in entries:
+        if e in fms:
+            groups.setdefault(e, []).append(e)
+            continue
+        gov = [c for c in governors(ctx, fms, bare(e)) if fms[c].get("root") != "yes"] if e.strip() else []
+        for c in gov:
+            groups.setdefault(c, []).append(e)
+        if not gov:
+            unknown.append(e)
+    return groups, unknown
+
+
+def written_contracts(ctx, fms, path):
+    """(contracts that a file written by hand calls for, whether it is a record of the workspace): a contract file calls for itself, a file for
+    the contracts that govern it; the records (tickets, register, stages, docs of the workspace) call for none, the lint checks their form."""
+    p = bare(path)
+    base, ws = rel(ctx.base, ctx.root) + "/", rel(ctx.ws, ctx.root) + "/"
+    if p.startswith(base) and p.endswith(".md"):
+        return ([Path(p).stem] if Path(p).stem in fms else []), False
+    if p.startswith(ws):
+        return [], True
+    return [c for c in governors(ctx, fms, p) if fms[c].get("root") != "yes"], False
+
+
+def open_failure_ticket(ctx, contract, clause, note):
+    """A verification that fails after a change made by hand: a ticket on that clause, left to decide (escalate)."""
+    words = clause.split("_")
+    texts = {"title": f"{contract}#{clause} fails after a change made by hand",
+             "problem": f"A change made by hand left the verification of `{contract}#{clause}` failing: {note or 'exit code not 0'}.",
+             "conflict": "The change and the clause no longer agree: either the change is wrong or the clause is outdated.",
+             "verification": f"`contract-tools verify --contract {contract}` runs it.",
+             "proposal": "Decide which gives way: fix the code (direction `code`) or rewrite the clause (direction `contract`). The direction is left to decide (`escalate`)."}
+    for name in ("_".join(words[:3]), "_".join(words[:2]) + "_fails", "_".join(words[:1]) + "_fails_now"):
+        try:
+            return new_ticket(ctx, name, contract, clause, "escalate", "factory", "the verification fails after a change made by hand", texts)
+        except SystemExit as e:
+            if "exists" not in str(e):
+                print("could not open the ticket:", e)
+                return None
+    return None
+
+
 def cmd_scope(ctx, a):
-    f = ctx.ws / "scope.txt"
     items = scope_items(ctx)
     if a.scmd == "add":
         for x in a.items:
             if x not in items:
                 items.append(x)
-        f.write_text("\n".join(items) + "\n", encoding="utf-8")
+        write_scope(ctx, items)
     elif a.scmd == "clear":
-        f.write_text("", encoding="utf-8")
+        write_scope(ctx, [])
+    elif a.scmd == "remove":
+        gone = scope_drop(ctx, a.items)
+        print(f"removed: {', '.join(gone) or 'nothing (no such entry)'}")
+    elif a.scmd == "touch":  # a file written by hand (from the contract factory): the contracts it calls for enter the scope
+        _, fms, _ = load_all(ctx)
+        found, record = written_contracts(ctx, fms, a.path)
+        building = {s["name"] for s in read_stages(ctx)[0] if s["status"] == "building"}
+        mine = os.environ.get("CONTRACT_STAGE", "")
+        locked = {c: h for c, (h, _since) in read_locks(ctx).items() if c in found and h in building and h != mine}
+        is_contract = bare(a.path).startswith(rel(ctx.base, ctx.root) + "/")
+        refused = bool(locked) and is_contract
+        if not a.dry and not refused:
+            for c in found:
+                if c not in items:
+                    items.append(c)
+            write_scope(ctx, items)
+        print(json.dumps({"contracts": found, "record": record, "off_contract": not found and not record, "locked": locked, "refused": refused}))
+        return 2 if refused else 0
+    elif a.scmd == "check":  # the parity check of what the scope names: only those contracts are verified
+        errors, _u, fms, _ = run_lint(ctx, quiet=True)
+        entries = a.items or items
+        groups, unknown = scope_groups(ctx, fms, entries)
+        bad, judged = set(), []
+        for c in sorted(groups):
+            fails = []
+            for clause in fms[c].get("_clauses", []):
+                res, note = verify_clause(ctx, fms[c], c, clause)
+                if res == "FAIL":
+                    fails.append((clause, note))
+                elif res == "JUDGE":
+                    judged.append(f"{c}#{clause}")
+                else:  # a ticket this check opened closes when its clause passes again; the ones opened by anyone else are left to their direction
+                    t = find_ticket_for(ctx, c, clause)
+                    if t and re.search(r"^status: open$", t.read_text(encoding="utf-8"), re.M) and " · factory · opened · " in t.read_text(encoding="utf-8"):
+                        print(change_status(ctx, t.stem, "resolved", "factory", f"the verification of {c}#{clause} passes again"), "-> resolved")
+            word = re.compile(rf"(?<![\w-]){re.escape(c)}(?![\w-])")
+            lint = [e for e in errors if word.search(e)]
+            if fails or lint:
+                bad.add(c)
+            print(("FAIL " if fails else "LINT " if lint else "PASS ") + c + "".join(f"\n  - {k} fails: {n}" for k, n in fails) + "".join(f"\n  - lint: {e}" for e in lint[:5]))
+            for clause, note in fails:
+                open_failure_ticket(ctx, c, clause, note)
+        done = [e for e in entries if e in items and not any(c in bad for c, es in groups.items() if e in es)
+                and not (e in unknown)]
+        scope_drop(ctx, done)
+        for e in unknown:
+            print(f"NOTE {e}: no contract governs it (the lint reports it as off contract); it stays in the scope")
+        if judged:
+            print("to judge (not run by the tool): " + ", ".join(judged))
+        print(f"{len(done)} entries checked and taken out of the scope, {len(scope_items(ctx))} left")
+        return 1 if bad else 0
     else:
         print("\n".join(items))
     return 0
@@ -2295,7 +2404,7 @@ def cmd_summary(ctx, a):
         where = "flow" if t.get("kind") == "flow" else f"{t['contract']}#{t['clause']}"
         print(f"  {t['id']}  {t['status']}  {t['direction']}  {where}")
     sc = scope_items(ctx)
-    print(f"Scope: {len(sc)} entries" + (": " + ", ".join(sc) if sc else ""))
+    print(f"To check (scope): {len(sc)} entries" + (": " + ", ".join(sc) + " (`scope check`)" if sc else ""))
     allo, _ = read_off_all(ctx)
     count = {s: len([e for e in allo if e["status"] == s]) for s in OFF_STATUSES}
     print(f"Off contract: open {count['open']}, draft {count['draft']}, closed {count['closed']}" + ("" if not count["open"] else " · the project is not stable while an entry is open"))
@@ -2309,7 +2418,7 @@ def cmd_summary(ctx, a):
     orphans = [c for c, fm in fms.items() if fm.get("root") != "yes" and not fm.get("implements")]
     print(f"Lint: {len(errors)} problems, {len(uncovered)} files off contract, {len(orphans)} orphans (contract-tools {VERSION})")
     open_work = by["open"] or by["rerouted"]
-    if errors or uncovered or open_work or entries:
+    if errors or uncovered or open_work or entries or sc:
         print("State: NOT STABLE")
     else:
         print("State: nothing open. Stable only if `verify` passes every clause and the judged ones hold.")
@@ -2405,6 +2514,8 @@ def stage_text(ctx, st):
     log (the one history: sessions and steps are lines of it)."""
     out = ["---", f"name: {st['name']}", f"status: {st['status']}", f"created: {st['created']}", f"started: {st['started']}", f"ended: {st['ended']}",
            f"related: [{', '.join(st['related'])}]"]
+    if st.get("mode"):
+        out.append(f"mode: {st['mode']}")
     if st["reason"]:
         out.append(f"reason: {st['reason']}")
     out += ["---", "", f"# {st['name'].replace('_', ' ').replace('-', ' ')}", "", "## Summary", st["summary"] or "not written", "",
@@ -2611,6 +2722,7 @@ def read_stages(ctx):
         st = {"description": "" if desc == "not written" else desc, "id": name, "name": name, "status": fm.get("status", "planned"), "created": str(fm.get("created", "") or ""),
               "started": str(fm.get("started", "") or ""), "ended": str(fm.get("ended", "") or ""),
               "related": fm.get("related") if isinstance(fm.get("related"), list) else [], "reason": str(fm.get("reason", "") or ""),
+              "mode": str(fm.get("mode", "") or ""),
               "summary": "" if summary == "not written" else summary, "goals": goals, "contracts": contracts, "log": log,
               "locks": {c: since for c, (holder, since) in locks.items() if holder == name}, "snap": read_snaps(ctx, name), "path": f}
         derive_stage(st)
@@ -2619,6 +2731,75 @@ def read_stages(ctx):
             errors.append(f"{label}: the sessions are numbered 1, 2, 3... in order")
         stages.append(st)
     return sorted(stages, key=lambda s: (str(s["created"]), s["name"])), errors
+
+
+def stage_decisions(st):
+    """The decisions taken before the work (the `decided` lines of the log), in the order they were written."""
+    return [e["detail"] for e in st["log"] if e["event"] == "decided"]
+
+
+AUTONOMOUS_RULES = [
+    "Do not ask the user anything and offer no options: the goals and the decisions above are the whole brief. Carry the stage out in one pass.",
+    "Mr. Wolf runs in automatic mode (his recommendation, one ticket after the other), and no step waits for an answer.",
+    "Work inside the stage's contracts. Another contract is taken with `stage lock` only if it is free; a refused lock is a stop.",
+    "Stop only for an alarm: a decision that is missing or that the work contradicts, a check that fails and cannot be fixed within the decisions, a refused lock. "
+    "Then record the question in `off_contract` (`outside add`), end the stage `incomplete` with the question as `--reason`, and tell the user once.",
+    "Do not guess a decision that was not taken, and do not reopen one that was.",
+    "At the end `stage end --status complete` checks what the stage changed; when it passes, write ONE message to the user: what was done, what changed, what is left.",
+]
+
+
+def start_problems(ctx):
+    """What keeps the project from being stable right now, cheap to know because no verification is run."""
+    errors, uncovered, _fms, _ = run_lint(ctx, quiet=True)
+    open_t = [t for t in tickets_by(ctx) if t.get("status") in ("open", "rerouted")]
+    entries, _ = read_off(ctx)
+    counts = ((len(errors), "lint problems"), (len(uncovered), "files outside the contracts"),
+              (len(open_t), "open tickets"), (len(entries), "open entries in off_contract"), (len(scope_items(ctx)), "entries to check in the scope"))
+    return [f"{n} {text}" for n, text in counts if n]
+
+
+def stage_exit_check(ctx, st, stages):
+    """What stops a stage from ending `complete`: the project must still be stable. Only what the stage changed is checked, in proportion:
+    nothing governed changed, nothing to check; otherwise the lint problems about those contracts or files, every verification of the contracts
+    that govern them, and their open tickets. Returns (problems, notes, contracts checked, clauses left to judge)."""
+    errors, _uncovered, fms, _ = run_lint(ctx, quiet=True)
+    found = stage_changes(ctx, st)
+    if found is None:
+        return [], ["the project has no git, or the stage has no snapshot: what it changed could not be listed, so nothing was checked"], set(), []
+    building = [s for s in stages if s["name"] != st["name"] and s["status"] == "building"]
+    inside = stage_ground(ctx, fms, st)
+    ws, tix, off, base = (rel(x, ctx.root) + "/" for x in (ctx.ws, ctx.tix, off_dir(ctx), ctx.base))
+    mine, apart = [], []
+    for path in sorted(found):
+        if path.startswith(ws + STAGE_DIR + "/") or path.endswith("INDEX.md") or path == rel(ctx.ws / "scope.txt", ctx.root):
+            continue
+        (mine if not building or inside(path) else apart).append(path)  # with another stage building, only its own ground is this stage's
+    touched = set()
+    for path in mine:
+        if path.startswith(base) and path.endswith(".md"):
+            touched.add(Path(path).stem)
+        elif not path.startswith((tix, off)):
+            touched |= {c for c in governors(ctx, fms, bare(path)) if fms[c].get("root") != "yes"}
+    touched &= set(fms)
+    problems, notes, judged = [], [], []
+    words = [re.compile(rf"(?<![\w-]){re.escape(c)}(?![\w-])") for c in touched]
+    about = [e for e in errors if any(w.search(e) for w in words) or any(m in e for m in mine)]
+    problems += [f"lint: {e}" for e in about]
+    if len(errors) > len(about):
+        notes.append(f"{len(errors) - len(about)} other lint problems are not about what this stage changed: not checked here")
+    for c in sorted(touched):
+        for clause in fms[c].get("_clauses", []):
+            res, note = verify_clause(ctx, fms[c], c, clause)
+            if res == "FAIL":
+                problems.append(f"{c}#{clause} fails: {note}")
+            elif res == "JUDGE":
+                judged.append(f"{c}#{clause}")
+    problems += [f"ticket {t.get('id')} is {t.get('status')} on {t.get('contract')}" for t in tickets_by(ctx)
+                 if t.get("status") in ("open", "rerouted") and t.get("contract") in touched]
+    if apart:
+        notes.append(f"{len(apart)} changed files are outside this stage's contracts while another stage is building (not checked here): " + ", ".join(apart[:5]) + ("..." if len(apart) > 5 else ""))
+    return problems, notes, touched, judged
 
 
 def changes_lines(ctx, found, ground=None):
@@ -2711,6 +2892,10 @@ def lint_stages(ctx, ids, fms, errors):
             errors.append(f"{label}: the Description repeats the Summary: the Summary is one line, the Description is the detail")
         if s["status"] == "abandoned" and not s["reason"]:
             errors.append(f"{label}: an abandoned stage says why (`reason:`)")
+        if s.get("mode") not in ("", "autonomous"):
+            errors.append(f"{label}: `mode` is `autonomous` or absent, not `{s['mode']}`")
+        if s.get("mode") == "autonomous" and not stage_decisions(s):
+            errors.append(f"{label}: an autonomous stage has its decisions written, because it cannot ask: `stage edit {s['name']} --decision \"...\"`")
         if s["status"] != "planned" and not s["started"]:
             errors.append(f"{label}: a stage that began has a `started` time")
         if s["status"] in ("complete", "incomplete", "abandoned") and not s["ended"]:
@@ -2854,7 +3039,7 @@ def cmd_stage(ctx, a):
             if s not in shown:
                 continue
             span = f"  {s['started'] or '-'} → {s['ended'] or '-'}" if s["started"] else ""
-            print(f"{n:>2}  {s['name']}  {s['status']}  {len(s['goals'])} goals, {len(s['steps'])} steps{span}"
+            print(f"{n:>2}  {s['name']}  {s['status']}{' autonomous' if s.get('mode') == 'autonomous' else ''}  {len(s['goals'])} goals, {len(s['steps'])} steps{span}"
                   + (f"  locks: {', '.join(s['locks'])}" if s["locks"] else "") + (f"  (related: {', '.join(s['related'])})" if s["related"] else ""))
         if not shown:
             print("no stages")
@@ -2899,15 +3084,24 @@ def cmd_stage(ctx, a):
         if not summary or len(summary) > 140:
             print("--summary is one line of at most 140 characters, for the lists: not a copy of the description, which is the detail")
             return 1
+        decisions = [one_line(d) for d in a.decision or [] if one_line(d)]
+        if a.autonomous and not decisions:
+            print("an autonomous stage is carried out without asking the user, so its decisions are taken now: --decision \"...\" (repeat). "
+                  "If there is truly nothing to decide, say so: --decision \"nothing to decide: the work is mechanical\".")
+            return 1
         st = {"id": a.name, "name": a.name, "status": "planned", "created": now(), "started": "", "ended": "", "related": a.related or [], "contracts": contracts,
-              "reason": "", "summary": summary, "description": desc, "goals": [{"text": one_line(g).replace("|", "/"), "progress": ""} for g in a.goal],
+              "mode": "autonomous" if a.autonomous else "", "reason": "", "summary": summary, "description": desc, "goals": [{"text": one_line(g).replace("|", "/"), "progress": ""} for g in a.goal],
               "log": [], "snap": {}, "locks": {}, "path": stage_dir(ctx) / f"{a.name}.md"}
         log_add(st, "created", ", ".join(contracts) if contracts else "")
+        for d in decisions:
+            log_add(st, "decided", d)
         save_stage(ctx, st)
         stages.append(st)
         for n in notes:
             print("NOTE", n)
-        print(f"{a.name}: {st['path']}" + (f" (works on: {', '.join(contracts)})" if contracts else ""))
+        print(f"{a.name}: {st['path']}" + (f" (works on: {', '.join(contracts)})" if contracts else "") + (" · AUTONOMOUS" if a.autonomous else ""))
+        for i, d in enumerate(decisions, 1):
+            print(f"decision {i}: {d}")
         print("description as written:\n" + textwrap.indent(desc, "  "))
         stage_show_conflicts(ctx, fms, stages, a.name)
         return 0
@@ -2943,6 +3137,13 @@ def cmd_stage(ctx, a):
         print(f"{st['name']} · {st['status']}" + (f" · {st['started']} → {st['ended'] or 'now'}" if st["started"] else "") + (f" · related: {', '.join(st['related'])}" if st["related"] else ""))
         print("summary: " + (st["summary"].splitlines()[0] if st["summary"] else "-"))
         print("description:\n" + textwrap.indent(st["description"] or "not written", "  "))
+        auto = st.get("mode") == "autonomous"
+        if auto:
+            print("mode: AUTONOMOUS: carried out in one pass, without asking the user")
+        for i, d in enumerate(stage_decisions(st), 1):
+            print(f"decision {i}: {d}" + ("" if i > 1 or not auto else "   (taken: do not reopen)"))
+        if auto:
+            print("rules of an autonomous stage:\n" + "\n".join(f"  - {r}" for r in AUTONOMOUS_RULES))
         for i, g in enumerate(st["goals"], 1):
             print(f"goal {i}: {g['text']}" + (f" — {g['progress']}" if g["progress"] else " — no progress written"))
         for x in st["steps"][-5:]:
@@ -2970,6 +3171,19 @@ def cmd_stage(ctx, a):
         for g in a.goal or []:
             st["goals"].append({"text": one_line(g).replace("|", "/"), "progress": ""})
             what.append(f'+goal "{one_line(g)}"')
+        for d in a.decision or []:
+            if one_line(d):
+                log_add(st, "decided", one_line(d) + (f" — {a.why}" if a.why else ""))
+                what.append(f'+decision "{one_line(d)}"')
+        if a.autonomous:
+            if not stage_decisions(st):
+                print("an autonomous stage has its decisions written: --decision \"...\"")
+                return 1
+            st["mode"] = "autonomous"
+            what.append("now autonomous")
+        if a.interactive:
+            st["mode"] = ""
+            what.append("now interactive")
         for n in a.drop_goal or []:
             if not 1 <= n <= len(st["goals"]):
                 print(f"no goal {n}")
@@ -3035,8 +3249,13 @@ def cmd_stage(ctx, a):
             print(f"WARNING session {prev['n']} had not ended (started {prev['start']}): it is closed now")
             close_session(prev, "closed by the next session")
         n = len(st["sessions"]) + 1
+        unstable = start_problems(ctx)  # before the snapshot: the lint may settle the generated parts of the contracts
         st["snap"][str(n)] = {"start": keep_snapshot(ctx, st["name"], f"s{n}-start")}
         log_add(st, "session_began", f"{n} · {one_line(a.note)}" if a.note else str(n))
+        if unstable:
+            log_add(st, "unstable_start", "; ".join(unstable))
+            print("WARNING the project is not stable at the start: " + "; ".join(unstable) + ". When the stage ends, only what it changed is checked: "
+                  "what was already broken stays so, and the tickets or entries for it are not this stage's to close unless its goals say so.")
         if not st["started"]:
             st["started"] = st["sessions"][-1]["start"]
         st["status"], st["ended"] = "building", ""
@@ -3044,6 +3263,8 @@ def cmd_stage(ctx, a):
         save()
         print(f"{st['name']} is building (session {n})" + (f"; locks: {', '.join(st['locks'])}" if st["locks"] else "; no contract to lock"))
         print(f"in this session run contract-tools with CONTRACT_STAGE={st['name']} (e.g. CT=\"CONTRACT_STAGE={st['name']} python3 -I <tool>\")")
+        if st.get("mode") == "autonomous":
+            print("AUTONOMOUS: read `stage brief " + st["name"] + "`, carry the stage out in one pass, and do not ask the user (the rules are in the brief)")
         stage_show_conflicts(ctx, fms, stages, st["name"])
     elif a.scmd == "did":  # a step is written as it is done: what, and what it gave
         cur = session_open(st)
@@ -3102,6 +3323,24 @@ def cmd_stage(ctx, a):
             print("an abandoned stage says why: --reason")
             return 1
         cur = session_open(st)
+        if a.status == "complete":
+            problems, notes, touched, judged = stage_exit_check(ctx, st, stages)
+            for n in notes:
+                print("NOTE", n)
+            if problems:
+                print("REFUSED: the stage cannot end complete, the project would not be stable. What fails in what this stage changed:")
+                for x in problems:
+                    print("  -", x)
+                failing = sorted({x.split("#")[0] for x in problems if " fails: " in x})
+                if failing:
+                    print("Details: `contract-tools verify --contract " + " --contract ".join(failing) + "`")
+                print("Fix it and run `stage end` again, or end the stage `incomplete` (work is left) or `abandoned` (with --reason).")
+                return 1
+            groups, _unknown = scope_groups(ctx, fms, scope_items(ctx))  # what it checked leaves the scope: its contracts, and the files only they call for
+            scope_drop(ctx, [e for e in scope_items(ctx) if e in touched or (any(e in es for es in groups.values())
+                             and all(c in touched for c, es in groups.items() if e in es))])
+            print("checked: " + (f"{', '.join(sorted(touched))}: every verification passes" + (f"; to judge: {', '.join(judged)}" if judged else "")
+                                 if touched else "no governed file changed, nothing to verify"))
         if a.status == "incomplete" and any(not g["progress"] for g in st["goals"]):
             print("an incomplete stage says how far each goal is, for the next session: `stage progress " + st["name"] + " <n> \"<how far>\"` for goal "
                   + ", ".join(str(i) for i, g in enumerate(st["goals"], 1) if not g["progress"]))
@@ -3555,6 +3794,8 @@ CITE = re.compile(r"(🟣|🟢|🟡)\s*\[?`([a-z0-9_]+)#([a-z0-9_]+)`")
 def cmd_export(ctx, a):
     """Write the contract graph, clauses, links between clauses and tickets as JSON. Reads only, edits nothing."""
     ids, fms, errors = load_all(ctx)
+    entries_to_check = scope_items(ctx)
+    to_check = sorted(scope_groups(ctx, fms, entries_to_check)[0])
     level = lint_graph(fms, errors)
     contracts = []
     for cid in sorted(fms):
@@ -3596,7 +3837,8 @@ def cmd_export(ctx, a):
                         "log": [dict(zip(("time", "actor", "event", "detail"), e)) for e in parse_log(body)[0]],
                         "path": rel(f, ctx.root)})
     out = {"tool": VERSION, "generated": now(), "project": ctx.root.name, "contracts": contracts,
-           "tickets": tickets, "off_contract": [{"name": e["name"], "type": e["kind"], "status": e["status"], "resolution": e["resolution"], "description": e["decision"], "risk": e["risk"], "scope": e["scope"], "created": e["created"], "log": e["log"], "path": rel(off_file(ctx, e["name"]), ctx.root)} for e in read_off_all(ctx)[0]], "lint_problems": len(errors), "flow": load_flow(ctx)}
+           "tickets": tickets, "off_contract": [{"name": e["name"], "type": e["kind"], "status": e["status"], "resolution": e["resolution"], "description": e["decision"], "risk": e["risk"], "scope": e["scope"], "created": e["created"], "log": e["log"], "path": rel(off_file(ctx, e["name"]), ctx.root)} for e in read_off_all(ctx)[0]], "lint_problems": len(errors), "flow": load_flow(ctx),
+           "scope": entries_to_check, "to_check": to_check}
     data = json.dumps(out, ensure_ascii=False, indent=1)
     if a.out:
         Path(a.out).write_text(data + "\n", encoding="utf-8")
@@ -3640,7 +3882,9 @@ def cmd_report(ctx, a):
     for st in live:
         goals = st.get("goals") or []
         print(f"  - {st['name']} ({st['status']})" + (f", {len(goals)} goals" if goals else ""))
-    stable = not (errors or uncovered or open_t or open_o)
+    sc = scope_items(ctx)
+    print(f"- To check (scope): {len(sc)} entries" + (": " + ", ".join(sc[:10]) + ("..." if len(sc) > 10 else "") if sc else ""))
+    stable = not (errors or uncovered or open_t or open_o or sc)
     print("- State: " + ("nothing open (stable only if `verify` passes every clause)" if stable else "NOT STABLE"))
     return 0
 
@@ -3800,6 +4044,13 @@ def build_parser():
     sa.add_argument("items", nargs="+")
     s.add_parser("clear")
     s.add_parser("list")
+    sr = s.add_parser("remove")
+    sr.add_argument("items", nargs="+")
+    st_ = s.add_parser("touch")
+    st_.add_argument("path", help="a file written by hand, from the root of the project")
+    st_.add_argument("--dry", action="store_true", help="only say what it calls for and whether it is refused")
+    sk_ = s.add_parser("check")
+    sk_.add_argument("items", nargs="*", help="entries to check (default: the whole scope)")
     q = sub.add_parser("quote")
     q.add_argument("ref", help="<contract>#<clause>, or a contract with --all")
     q.add_argument("--all", action="store_true")
@@ -3842,6 +4093,8 @@ def build_parser():
     sn.add_argument("--contract", action="append", help="a contract the stage works on (its lock is taken at `begin`); repeat")
     sn.add_argument("--file", action="append", help="a file or folder it works on: the contracts that govern it are the ones locked; repeat")
     sn.add_argument("--related", action="append", help="a stage it is related to (it solves a part of it, is a part of it, or goes with it); repeat")
+    sn.add_argument("--decision", action="append", help="a decision taken before the work, which it must not reopen; repeat")
+    sn.add_argument("--autonomous", action="store_true", help="carried out in one pass without asking the user: needs at least one --decision")
     se = sg.add_parser("edit")
     se.add_argument("id")
     se.add_argument("--summary")
@@ -3853,6 +4106,9 @@ def build_parser():
     for flag in ("--contract", "--file", "--related"):
         se.add_argument(flag, action="append", help="added; repeat")
     se.add_argument("--why", help="why the stage is changed: written in the step that records the change")
+    se.add_argument("--decision", action="append", help="a decision taken, added; repeat")
+    se.add_argument("--autonomous", action="store_true", help="from now the stage is carried out without asking the user (it needs decisions)")
+    se.add_argument("--interactive", action="store_true", help="from now the stage may ask the user again")
     sl = sg.add_parser("list")
     sl.add_argument("--all", action="store_true")
     sg.add_parser("show").add_argument("id")
@@ -3887,7 +4143,7 @@ def build_parser():
     sx.add_argument("id")
     sx.add_argument("--status", required=True, choices=["complete", "incomplete", "abandoned"], help="the one who closes it says: complete if the goals are reached, incomplete if work is left")
     sx.add_argument("--summary", help="what THIS session contributed, in a line or two a person can read")
-    sx.add_argument("--reason", help="with abandoned: why")
+    sx.add_argument("--reason", help="with abandoned: why; with incomplete: the question that stopped it, if an autonomous stage stopped on an alarm")
     return ap
 
 
@@ -3901,10 +4157,9 @@ def main():
             ctx = None
         sys.exit(cmd_reply(ctx, a))
     ctx = Ctx(find_workspace(root, a.workspace), root, Path(__file__).resolve().parent)
-    if a.cmd == "export":  # may be run by a copy of the tool kept elsewhere (the factory's): the checks are the project's
-        named = ctx.paths_setting("Tests folder")
-        if named and (root / named[0]).is_dir():
-            ctx.tests = (root / named[0]).resolve()
+    named = ctx.paths_setting("Tests folder")  # may be run by a copy of the tool kept elsewhere (the factory's): the checks are the project's
+    if named and (root / named[0]).is_dir():
+        ctx.tests = (root / named[0]).resolve()
     handlers = {"verify": cmd_verify, "ticket": cmd_ticket, "outside": cmd_outside, "doc": cmd_doc, "clause": cmd_clause,
                 "edge": cmd_edge, "files": cmd_files, "folders": cmd_folders, "root": cmd_root, "contract": cmd_contract, "scope": cmd_scope,
                 "summary": cmd_summary, "stage": cmd_stage, "quote": cmd_quote, "find": cmd_find,

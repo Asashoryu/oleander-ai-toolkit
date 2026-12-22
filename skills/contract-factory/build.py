@@ -11,7 +11,7 @@ Without --data it runs `contract-tools export` (the copy shipped with reinit) in
 who is answered; `password` sets a password). The server watches the workspace (contracts, tickets, flow.json, scope.txt) once a second,
 runs the export again when a file changes, and pushes the new data to every open page (Server-Sent Events).
 Every project is followed with its agents; with a password and herdr, the page also sends them messages and keys
-(control.py, herdr.py). It reads the workspace and never writes to it. Standard library only.
+(control.py, herdr.py). It reads the workspace; the only writing is a file saved from the page (`/write`, with the check of what it touched started by contract-tools). Standard library only.
 """
 import argparse
 import datetime
@@ -48,6 +48,8 @@ from herdr import AdapterError, Herdr  # noqa: E402
 
 BOOT = str(time.time_ns())  # changes at every server start: an open page reloads when it sees a new one
 TOOLS = HERE.parent / "reinit" / "templates" / "contract-tools.py"
+CHECK_AFTER = 20  # seconds from the last save from the page to the check of what it called for
+WRITE_MAX = 1_000_000  # bytes of a file saved from the page
 
 
 def export(root):
@@ -113,6 +115,7 @@ class Live:
         self.control = None  # the control bar, when the computer can command the agents
         self.closed = False  # the project left the server: its threads and streams end
         self.refs = refs.Refs(root, self.ws, self.contracts)  # what the chat's references stand for
+        self.timer, self.timer_lock, self.checking = None, threading.Lock(), threading.Lock()  # the check that follows a save
         self.site_key = secrets.token_urlsafe(18)  # opens the pages of the project (/site/<key>/...): their own files carry no cookie
 
     def stage_list(self):
@@ -159,6 +162,74 @@ class Live:
         with self.cond:
             self.closed = True
             self.cond.notify_all()
+        with self.timer_lock:
+            if self.timer:
+                self.timer.cancel()
+
+    # ------------------------------------------------------------------ writing from the page
+    def tool(self, *args, timeout=60):
+        """The project's contract-tools, run on its root: the only thing that writes the workspace."""
+        return subprocess.run([sys.executable, "-I", str(TOOLS), "--root", str(self.root), *args], capture_output=True, text=True, timeout=timeout)
+
+    @staticmethod
+    def last_json(r):
+        try:
+            return json.loads((r.stdout.strip().splitlines() or [""])[-1])
+        except ValueError:
+            return None
+
+    def write(self, path, text, sha):
+        """A file saved from the page: (status, answer). The contracts it calls for enter the scope (what is left to check), and the check
+        of them starts a little after the last save."""
+        real = self.refs.find(path)
+        if not real or not real.is_file():
+            return 404, {"error": "gone", "message": "il file non c'è più nel progetto"}
+        name = real.relative_to(Path(self.root).resolve()).as_posix()
+        try:
+            dry = self.last_json(self.tool("scope", "touch", name, "--dry"))
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return 500, {"error": "tool", "message": f"contract-tools non risponde: {e}"}
+        if dry is None:
+            return 500, {"error": "tool", "message": "contract-tools non ha risposto come previsto: il file non è stato toccato"}
+        if dry.get("refused"):
+            who = ", ".join(sorted(set(dry["locked"].values())))
+            return 409, {"error": "locked", "message": f"il contratto è tenuto dallo stage {who}: aspetta che finisca, o prendi tu il lock"}
+        done = self.refs.write(path, text, sha)
+        if "error" in done:
+            return (409 if done["error"] == "conflict" else 404 if done["error"] == "gone" else 400), done
+        info = self.last_json(self.tool("scope", "touch", name)) or dry
+        notes = []
+        if info.get("contracts"):
+            notes.append("Da controllare: " + ", ".join(info["contracts"]) + f". Il controllo parte tra {CHECK_AFTER} secondi dall'ultimo salvataggio.")
+            self.schedule_check()
+        elif info.get("off_contract"):
+            notes.append("Nessun contratto governa questo file.")
+        if info.get("contracts") or info.get("record"):
+            stem = Path(name).stem
+            bad = [l[5:] for l in self.tool("lint").stdout.splitlines() if l.startswith("FAIL") and stem in l]
+            notes += [("Il lint trova: " + l) for l in bad[:5]]
+        if info.get("locked"):
+            notes.append("Attenzione: " + ", ".join(f"{c} è tenuto dallo stage {h}" for c, h in info["locked"].items()) + ".")
+        return 200, {"ok": True, "sha": done["sha"], "contracts": info.get("contracts", []), "note": " ".join(notes)}
+
+    def schedule_check(self):
+        with self.timer_lock:
+            if self.timer:
+                self.timer.cancel()
+            self.timer = threading.Timer(CHECK_AFTER, self.check_scope)
+            self.timer.daemon = True
+            self.timer.start()
+
+    def check_scope(self):
+        """The parity check of the scope: one at a time, the page follows through the workspace (the scope and the tickets change)."""
+        if self.closed:
+            return
+        with self.checking:
+            try:
+                r = self.tool("scope", "check", timeout=1800)
+                print(time.strftime("%H:%M:%S"), "scope check:", (r.stdout.strip().splitlines() or ["-"])[-1], flush=True)
+            except (OSError, subprocess.TimeoutExpired) as e:
+                print(time.strftime("%H:%M:%S"), "scope check failed:", e, flush=True)
 
     def contracts(self):
         return json.loads(self.data)["contracts"]
@@ -908,6 +979,28 @@ def handler(live):
                 ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), ("Access-Control-Allow-Origin", "*"),
                 ("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads")))
 
+        def write(self):
+            """A file saved from the page: from this computer or the Tailscale account, from this page, as json, with the session."""
+            try:
+                _, public = live.access.where(self.headers)
+                live.access.same_origin(self.headers, public)
+                if not (self.headers.get("Content-Type") or "").startswith("application/json"):
+                    raise access.Refused(415, "type", "serve application/json")
+                live.access.require(self.headers)
+                size = int(self.headers.get("Content-Length") or 0)
+                if not 0 < size <= WRITE_MAX:
+                    raise access.Refused(413, "long", "file troppo grande per essere salvato dalla pagina")
+                q = json.loads(self.rfile.read(size))
+                path, text, sha = q["path"], q["text"], q["sha"]
+                if not all(isinstance(x, str) for x in (path, text, sha)):
+                    raise TypeError
+            except access.Refused as e:
+                return self.answer(e.status, e.body)
+            except (ValueError, KeyError, TypeError):
+                return self.answer(400, {"error": "json", "message": "richiesta non valida"})
+            status, answer = live.write(path[:300], text, sha)
+            self.answer(status, answer)
+
         def history(self):
             q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
             try:
@@ -998,6 +1091,8 @@ def handler(live):
         def do_POST(self):
             if self.path == "/login":
                 return self.login()
+            if self.path == "/write":
+                return self.write()
             if not (live.control and self.path.startswith("/control/")):
                 return self.send_error(404)
             status, answer = live.control.handle(self.path, self.headers, self.rfile.read)

@@ -486,11 +486,63 @@
     body.querySelectorAll("table").forEach(t => t.classList.add("rec-table"));
   }
   let stamp = null;  // of the file the card shows: when it changes the card is drawn again
+  // writing: a text file turns into a field to write in. The draft survives closing the field, a refresh of the card and a reload of the page;
+  // it is kept with the hash of the file it was written on, so a save finds out whether the file moved meanwhile
+  let editing = "", current = null, pendingNote = "", diskChanged = false;
+  const drafts = (() => { try { return JSON.parse(localStorage.getItem("cf.drafts") || "{}") || {}; } catch (e) { return {}; } })();
+  const keepDrafts = () => { try { localStorage.setItem("cf.drafts", JSON.stringify(drafts)); } catch (e) { /* lasts for the page */ } };
+  const noteEl = (text, cls) => Object.assign(document.createElement("div"), { className: cls || "rp-note", textContent: text });
+  function editorView(d, body, ref) {
+    const draft = drafts[d.path];
+    let baseSha = draft ? draft.sha : d.sha, latest = "";  // the hash the text started from; the one the disk has now, once known
+    const bar = Object.assign(document.createElement("div"), { className: "rp-bar" });
+    const save = Object.assign(document.createElement("button"), { textContent: "salva", title: "salva il file (Ctrl+S)" });
+    const drop = Object.assign(document.createElement("button"), { textContent: "scarta", title: "butta via le modifiche e torna al file com'è" });
+    const msg = Object.assign(document.createElement("span"), { className: "rp-msg" });
+    bar.append(save, drop, msg);
+    const warn = noteEl("", "rp-changed");
+    warn.hidden = !(diskChanged || (draft && draft.sha !== d.sha));
+    const keep = Object.assign(document.createElement("button"), { textContent: "tieni la mia", title: "il prossimo salvataggio sovrascrive la versione nuova" });
+    const take = Object.assign(document.createElement("button"), { textContent: "prendi la nuova", title: "butta la mia bozza e riparti dal file com'è ora" });
+    warn.append("Il file è cambiato sul disco mentre scrivevi. ", keep, " ", take);
+    const ta = Object.assign(document.createElement("textarea"), { className: "rp-edit", spellcheck: false, value: draft ? draft.text : d.text });
+    ta.setAttribute("aria-label", "contenuto di " + d.path);
+    const dirty = () => ta.value !== d.text;
+    const mark = () => { msg.textContent = dirty() ? "modificato, non salvato" : ""; };
+    mark();
+    ta.addEventListener("input", () => {
+      if (!dirty() && baseSha === d.sha) delete drafts[d.path]; else drafts[d.path] = { sha: baseSha, text: ta.value };
+      keepDrafts(); mark();
+    });
+    const fresh = () => latest ? Promise.resolve(latest) : fetch("ref?p=" + encodeURIComponent(ref)).then(r => r.json()).then(j => j.sha);
+    keep.onclick = () => fresh().then(s => { baseSha = s; latest = ""; drafts[d.path] = { sha: s, text: ta.value }; keepDrafts(); diskChanged = false; warn.hidden = true; msg.textContent = "ora il salvataggio sovrascrive"; });
+    take.onclick = () => { delete drafts[d.path]; keepDrafts(); diskChanged = false; preview(ref, true); };
+    drop.onclick = () => {
+      if (dirty() && !confirm("Butto via le modifiche non salvate?")) return;
+      delete drafts[d.path]; keepDrafts(); editing = ""; diskChanged = false; preview(ref, true);
+    };
+    const send = () => {
+      msg.textContent = "salvo…"; save.disabled = true;
+      fetch("write", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: d.path, text: ta.value, sha: baseSha }) })
+        .then(r => r.json().then(j => [r.ok, j])).then(([ok, j]) => {
+          save.disabled = false;
+          if (ok) { delete drafts[d.path]; keepDrafts(); editing = ""; diskChanged = false; pendingNote = j.note || "Salvato."; return preview(ref, true); }
+          if (j.error === "conflict") { latest = j.sha; warn.hidden = false; msg.textContent = "non salvato"; return; }
+          msg.textContent = j.message || "non riesco a salvare";
+        }).catch(() => { save.disabled = false; msg.textContent = "non riesco a salvare: la connessione non risponde"; });
+    };
+    save.onclick = send;
+    ta.addEventListener("keydown", ev => { if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") { ev.preventDefault(); send(); } });
+    body.classList.add("rp-editing");
+    body.append(bar, warn, ta);
+  }
   function showCard(d, ref) {
     stamp = d ? d.stamp : "0";  // d: a contract or file ({text}), a folder ({entries}) or null when it is not there
+    current = { d, ref };
     card.hidden = false; placeCard();
     const body = document.createElement("div"); body.className = "rp-body";
-    if (!d) body.textContent = "Non l'ho trovato nel progetto: " + ref;
+    if (d && d.editable && editing === d.path) editorView(d, body, ref);
+    else if (!d) body.textContent = "Non l'ho trovato nel progetto: " + ref;
     else if (d.kind === "folder") {
       const ul = document.createElement("ul"); ul.className = "rp-dir";
       const row = (icon, label, ref) => { const li = ul.appendChild(document.createElement("li")); li.append(icon + " ", refLink(ref, label)); };
@@ -515,6 +567,8 @@
     }
     else body.append(...codeView(d));
     if (d && d.cut) body.append(Object.assign(document.createElement("p"), { className: "rp-cut", textContent: "… file più lungo: mostrata solo la prima parte." }));
+    if (d && d.editable && editing !== d.path && drafts[d.path]) body.prepend(noteEl("Hai una bozza non salvata di questo file: clicca «✎ modifica» per riprenderla."));
+    if (pendingNote) { body.prepend(noteEl(pendingNote)); pendingNote = ""; }
     const head = document.createElement("div"); head.className = "rp-head";
     const back = Object.assign(document.createElement("button"), { textContent: "←", title: "indietro", disabled: trail.length < 2 });
     back.dataset.rp = "back";
@@ -523,6 +577,11 @@
     if (d && d.path && d.title !== d.path) head.append(Object.assign(document.createElement("small"), { textContent: d.path }));
     if (d && d.contract) { const g = Object.assign(document.createElement("button"), { textContent: "grafo ◎", title: "mostra nel grafo" }); g.dataset.rp = "graph"; g.dataset.id = d.contract + (d.clause ? "#" + d.clause : ""); head.append(g); }
     if (d && d.site) { const o = Object.assign(document.createElement("button"), { textContent: "apri ↗", title: "apri la pagina con i suoi css e script in una scheda a parte" }); o.dataset.rp = "site"; o.dataset.url = d.site; head.append(o); }
+    if (d && d.editable && window.CF_LIVE) {
+      const w = Object.assign(document.createElement("button"), { textContent: editing === d.path ? "✎ chiudi" : "✎ modifica" + (drafts[d.path] ? " ●" : ""),
+        title: editing === d.path ? "torna alla vista (la bozza resta)" : "scrivi il file direttamente da qui" });
+      w.dataset.rp = "edit"; w.dataset.path = d.path; head.append(w);
+    }
     card.classList.toggle("nowrap", !wrap);
     if (body.querySelector(":scope > pre, :scope > table.rp-csv")) head.append(wrapBtn());
     if (VIEW) { const h = Object.assign(document.createElement("button"), { textContent: "progetto", title: "la cartella del progetto" }); h.dataset.rp = "home"; head.append(h); }
@@ -560,6 +619,11 @@
     if (card.hidden || document.hidden || !ref || stamp === null) return;
     fetch("ref?p=" + encodeURIComponent(ref) + "&stamp=1").then(r => r.ok ? r.json() : null).then(j => {
       if (!j || j.stamp === stamp || ref !== trail[trail.length - 1]) return;
+      if (editing && current && current.d && editing === current.d.path) {  // being written: the card is not redrawn under the writer, who is told
+        stamp = j.stamp; diskChanged = true;
+        const warn = card.querySelector(".rp-changed"); if (warn) warn.hidden = false;
+        return;
+      }
       const body = card.querySelector(".rp-body"), top = body ? body.scrollTop : 0, left = body ? body.scrollLeft : 0;
       fetch("ref?p=" + encodeURIComponent(ref)).then(r => r.ok ? r.json() : null).then(d => {
         if (ref !== trail[trail.length - 1]) return;
@@ -574,6 +638,7 @@
     if (!b) return;
     if (b.dataset.rp === "close") { card.hidden = true; trail.length = 0; }
     else if (b.dataset.rp === "back") { if (VIEW) return window.history.back(); trail.pop(); preview(trail[trail.length - 1], true); }
+    else if (b.dataset.rp === "edit") { editing = editing === b.dataset.path ? "" : b.dataset.path; diskChanged = false; if (current) showCard(current.d, current.ref); }
     else if (b.dataset.rp === "detach") window.open(viewUrl(b.dataset.ref), "_blank", "noopener");
     else if (b.dataset.rp === "home") preview(".");
     else if (b.dataset.rp === "wrap") {
@@ -585,7 +650,7 @@
     else if (b.dataset.rp === "max") { maxed = !maxed; b.textContent = maxed ? "❐" : "⤢"; b.title = maxed ? "riduci" : "a tutta pagina"; placeCard(); }
     else if (b.dataset.rp === "graph") window.__cf.show(document.body.dataset.mode || "graph", b.dataset.id);
   });
-  addEventListener("keydown", ev => { if (ev.key === "Escape" && !card.hidden && !VIEW) { card.hidden = true; trail.length = 0; } });
+  addEventListener("keydown", ev => { if (ev.key === "Escape" && !card.hidden && !VIEW && !editing) { card.hidden = true; trail.length = 0; } });
   addEventListener("resize", () => { if (!card.hidden) placeCard(); });
   window.addEventListener("cf-panel", () => { if (!card.hidden) placeCard(); });
   function copy(from, to, base) {

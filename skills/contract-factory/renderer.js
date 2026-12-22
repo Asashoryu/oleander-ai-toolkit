@@ -100,7 +100,7 @@
       <div class="bh"><span class="tw">›</span>${icon(c)}<span class="nm">${esc(c.name)}</span><span class="id">${esc(id)}</span>
         <span class="meta">${c.children.length ? `<span class="pill">${c.children.length} figli</span>` : ""}<span class="pill">${c.clauses.length} clausole</span>
         ${viaParent && others.length ? `<span class="pill also" title="implementa anche ${esc(others.join(", "))}">+${others.length} padri</span>` : ""}
-        ${open ? `<span class="pill bad">${open} ticket aperti</span>` : ""}<span class="pill gr" data-graph="${esc(id)}" title="mostra nel grafo">grafo ◎</span></span>
+        ${open ? `<span class="pill bad">${open} ticket aperti</span>` : ""}${(D.to_check || []).includes(id) ? `<span class="pill bad" title="modificato a mano: il parity check non è ancora passato">da controllare</span>` : ""}<span class="pill gr" data-graph="${esc(id)}" title="mostra nel grafo">grafo ◎</span></span>
         <span class="pp">${esc(plain(c.purpose))}</span></div></div>`;
   }
   const plain = s => String(s || "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[`*]/g, "").replace(/\s+/g, " ").trim();

@@ -5,7 +5,7 @@ description: Draw a project's contract-flow as one HTML page of nested boxes - e
 
 # Contract factory
 
-Turns a contract-flow workspace into one self-contained HTML page. It reads the workspace through `contract-tools export` and never edits it.
+Turns a contract-flow workspace into one self-contained HTML page. It reads the workspace through `contract-tools export`; the live page can also write a text file of the project (see **Writing**).
 
 ## Run
 
@@ -146,3 +146,15 @@ Each computer runs its own factory; two of the owner's computers can be linked o
 2. On the second an entry appears by itself, **in attesa di password**. Typing there the first's password makes the access go both ways.
 
 The boxes of the other computer's projects stand with the local ones, named after their machine; a machine that is off stays listed as offline. `scollega` ends both directions (a computer that is off is told when it comes back); changing a password ends the links that opened that computer. A project of a computer without herdr can only be watched, also from another computer. A computer forwards only what was asked of it to the ones it is linked to, never a link of a link. It does not run what the other sends: the page of a remote project is drawn with its own scripts and characters, from the other's data. A link works only with a machine `tailscale status` lists under the same account (no tagged devices, no other addresses). Links are in `~/.config/contract-factory/peers.json` (readable only by the user); every command that reaches an agent, with who asked, and every link made or ended, is a line of `~/.local/state/contract-factory/commands.log` on the computer that runs it.
+
+## Writing
+
+In the live page the preview card has `✎ modifica` on every text file it can show whole (not a truncated, binary or very large one). The source opens in a field; `salva` (Ctrl+S) writes it, `scarta` throws the changes away, `✎ chiudi` goes back to the view and **keeps the draft** (a dot on the button, and a note on the file, say there is one; it survives a refresh and a reload of the page). While the field is open the card is not redrawn under the writer: if the file changes on disk meanwhile, a note offers `tieni la mia` (the next save overwrites) or `prendi la nuova` (the draft is dropped).
+
+What a save does, in order:
+1. The server checks the request as it checks the agent commands: an address from this computer or the Tailscale account, the page's own origin, `application/json`, the session (password). Then it asks `contract-tools scope touch <file> --dry`: a **contract held by a building stage is refused** (the stage's lock); a locked code file is only a note.
+2. It replaces the file only if it is still the one the writer read (the SHA-1 of what it read travels with the text); line endings and mode are kept; the write is atomic. Nothing is excluded by name inside the project, hidden folders and `.env` included; nothing outside it is reached.
+3. `scope touch` adds to the scope the contract the file is (or the contracts that govern it, never the root one): they are **to check** (a pill on the contract in the page, and the project is not stable meanwhile). Tickets, register entries, stages and the workspace's docs call for no contract: the lint checks their form and its lines about the file come back in the answer.
+4. Twenty seconds after the last save (each save restarts the wait), `contract-tools scope check` runs in the background, one at a time: it verifies only the contracts the scope names (the lint problems about them, and every scripted clause). A contract that passes leaves the scope; a failing clause gets a ticket (direction `escalate`: the one who reads decides whether the code or the contract gives way), and the entry stays. A ticket the check opened closes itself when its clause passes again. Clauses verified by a judge are listed, never block.
+
+A project of another computer reached through a link is read only: the write is not forwarded.

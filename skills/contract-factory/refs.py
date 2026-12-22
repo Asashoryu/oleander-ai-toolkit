@@ -6,7 +6,10 @@ folder or absolute, so every form is understood here and the answer is always th
 Every file inside the project is served, hidden folders, keys and environment files included: nothing is excluded by
 name. Only what lies outside the project root is never reached.
 """
+import hashlib
 import mimetypes
+import os
+import shutil
 import re
 import urllib.parse
 from pathlib import Path
@@ -111,6 +114,35 @@ class Refs:
         except (OSError, ValueError):
             return None
 
+    def write(self, ref, text, sha):
+        """Overwrites a text file of the project with `text`, if it is still the one the writer read (`sha` is the hash of what it read).
+        {"ok", "sha"} or {"error": "gone" | "notext" | "conflict", "message"}. The file keeps its line endings and its mode."""
+        real = self.find(ref)
+        if not real or not real.is_file():
+            return {"error": "gone", "message": "il file non c'è più nel progetto"}
+        try:
+            raw = real.read_bytes()
+        except OSError as e:
+            return {"error": "gone", "message": f"non riesco a leggerlo: {e.strerror or e}"}
+        if b"\0" in raw[:8000] or len(raw) > MAX_BYTES or len(raw.split(b"\n")) > MAX_LINES:
+            return {"error": "notext", "message": "non è un file di testo che la pagina possa riscrivere per intero"}
+        now = hashlib.sha1(raw).hexdigest()
+        if now != sha:
+            return {"error": "conflict", "sha": now, "message": "il file è cambiato mentre lo modificavi"}
+        data = text.replace("\r\n", "\n")
+        if b"\r\n" in raw:
+            data = data.replace("\n", "\r\n")
+        out = data.encode("utf-8")
+        tmp = real.with_name(f".{real.name}.cf-tmp")
+        try:
+            tmp.write_bytes(out)
+            shutil.copymode(real, tmp)
+            os.replace(tmp, real)
+        except OSError as e:
+            tmp.unlink(missing_ok=True)
+            return {"error": "gone", "message": f"non riesco a scriverlo: {e.strerror or e}"}
+        return {"ok": True, "sha": hashlib.sha1(out).hexdigest()}
+
     def folder(self, title, paths):
         out = []
         for p in paths[:500]:
@@ -171,4 +203,4 @@ class Refs:
         cid = next((c["id"] for c in self.contracts() if (self.root / c["path"]).resolve() == real), None)
         return {"path": str(real.relative_to(self.root)), "title": cid or real.name, "kind": "contract" if cid else "file",
                 "contract": cid, "markdown": real.suffix.lower() in (".md", ".markdown"), "html": real.suffix.lower() in (".html", ".htm"), "text": text,
-                "line": line, "clause": clause, "cut": cut}
+                "line": line, "clause": clause, "cut": cut, "sha": hashlib.sha1(raw).hexdigest(), "editable": not cut}

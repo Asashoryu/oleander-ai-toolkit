@@ -78,4 +78,6 @@ Report:
 4. **Docs**: the documents the lint reported, and the index it regenerated.
 5. A one-line summary from the tool: contracts conforming / total, files covered / total, off-contract entries, docs, clauses passed / failed / judged.
 
-The project is **stable** only if a full check finds every contract conforming, no `FAIL`, no gap, no `off_contract/` entry `open`, every judged clause holding, and `contract-tools summary` shows no `open` or `rerouted` ticket.
+The project is **stable** only if a full check finds every contract conforming, no `FAIL`, no gap, no `off_contract/` entry `open`, every judged clause holding, `contract-tools summary` shows no `open` or `rerouted` ticket, and the scope is empty.
+
+**The scope is what is left to check.** When a contract passes this check (lint, scripted clauses, and the clauses you judged), take its entries out: `contract-tools scope remove <contract or file>` (the scripted part alone is `contract-tools scope check`, which does it for the contracts that pass and opens a ticket for a clause that fails). After a full check that passes, `contract-tools scope clear`. A contract that fails keeps its entry. Do not leave entries behind for contracts you checked: the project is not stable while the scope holds one.
